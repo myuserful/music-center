@@ -3,10 +3,10 @@
 import { billClosedDays, unbillDay } from '../charging';
 import { PAYMENT_TRACKS, type PaymentTrack } from '../constants';
 import {
-  dayLabel, dayRows, hoursLabel, israelToday, moveRow, parseRows, unknownTrackStudents, validDate, weekdayOf, type DayRow,
+  choirSlots, dayLabel, dayRows, hoursLabel, israelToday, moveRow, parseRows, unknownTrackStudents, validDate, weekdayOf, type DayRow,
 } from '../day';
 import { isLocked, lockDays, LOCK_MISSING, MissingTracks, rebillDay } from '../dayLock';
-import { loadAll } from '../data';
+import { hasChoirDays, loadAll } from '../data';
 import { createClient } from '../supabase/server';
 import { fullName, type DayClosure, type DayLesson } from '../types';
 import { dbMessage, done, fail, num, oneOf, str } from './util';
@@ -66,6 +66,7 @@ export async function saveDay(fd: FormData) {
 
   const db = await createClient();
   if (await isLocked(db, date)) fail(to, LOCKED);
+  if (rows!.some((r) => r.choir_id) && !(await hasChoirDays(db))) fail(to, 'כדי לשמור מקהלה צריך להריץ את 0069_choir_days.sql ב-Supabase');
   if (rows!.some((r) => r.substitute_id)) {
     const { error: e } = await db.from('day_lessons').select('substitute_id').limit(1);
     if (e) fail(to, 'כדי לשמור מילוי מקום צריך להריץ את 0040_substitute_teacher.sql ב-Supabase');
@@ -123,15 +124,17 @@ export async function moveStudent(fd: FormData) {
   const toTime = str(fd, 'to_time') || null;
   const fromRows = parseRows(str(fd, 'rows'), teacherId!);
   if (!fromRows || !studentId) fail(to, 'השורות לא תקינות');
+  if (fromRows!.find((r) => r.student_id === studentId)?.choir_id) fail(to, 'אי אפשר להעביר תלמידה ממפגש מקהלה ליום אחר');
   if (!validDate(toDate)) fail(to, 'יש לבחור תאריך');
   if (toTime && !/^\d{2}:\d{2}$/.test(toTime)) fail(to, 'שעה לא תקינה');
 
   const db = await createClient();
-  const [locks, closures, saved, all] = await Promise.all([
+  const [locks, closures, saved, all, choirDays] = await Promise.all([
     db.from('day_locks').select('lesson_date').in('lesson_date', [date, toDate]).is('unlocked_at', null),
     db.from('day_closures').select('*').in('lesson_date', [date, toDate]).in('teacher_id', [teacherId!, toTeacher]),
     db.from('day_lessons').select('*').eq('lesson_date', toDate).eq('teacher_id', toTeacher),
     loadAll(db),
+    hasChoirDays(db),
   ]);
   if (locks.error?.code === '42P01' || locks.error?.code === 'PGRST205') fail(to, LOCK_MISSING);
   const error = [locks, closures, saved].find((r) => r.error)?.error;
@@ -145,7 +148,7 @@ export async function moveStudent(fd: FormData) {
   if (!target) fail(to, 'המורה לא נמצא/ה');
   const hours = all.hours.filter((h) => h.teacher_id === toTeacher && h.weekday === weekdayOf(toDate));
   const moved = moveRow({
-    fromRows: fromRows!, toRows: dayRows(saved.data as DayLesson[], all.lessons, toTeacher, toDate, false).rows,
+    fromRows: fromRows!, toRows: dayRows(saved.data as DayLesson[], all.lessons, toTeacher, toDate, false, choirDays ? choirSlots(all) : []).rows,
     studentId: studentId!, fromDate: date, fromTeacher: teacherId!, toDate, toTeacher,
     toTime: toTime ?? fromRows!.find((r) => r.student_id === studentId)?.start_time ?? null,
     toRoom: hours.find((h) => h.room_id)?.room_id ?? target!.room_id,

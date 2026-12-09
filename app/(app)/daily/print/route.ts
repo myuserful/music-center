@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { DAYS } from '@/lib/constants';
-import { dayRows, dayTeacherIds, dmy, mobilePhone, parseRows, shortName, validDate, weekdayOf, type DayRow } from '@/lib/day';
+import { choirSlots, dayRows, dayTeacherIds, dmy, mobilePhone, parseRows, shortName, validDate, weekdayOf, type DayRow } from '@/lib/day';
 import { loadAll, loadDay } from '@/lib/data';
 import { pdfSectionsResponse, type PdfSection } from '@/lib/pdf';
 import { createClient } from '@/lib/supabase/server';
@@ -37,13 +37,14 @@ async function render(date: string, teacherId: number | null, edited?: { rows: D
   // יום שנסגר סופית: רק מה שנשמר בו, לא לפי מערכת השעות של היום
   const locked = !!day.lock && !day.lock.unlocked_at;
   const contacts = (studentId: number) => all.contacts.filter((c) => c.student_id === studentId);
+  const choirs = day.missingChoir ? [] : choirSlots(all);
 
   const section = (id: number): PdfSection<DayRow> => {
     const teacher = maps.teacher.get(id)!;
     const closed = locked || day.closures.some((c) => c.teacher_id === id);
     const rows = edited && id === teacherId
       ? [...edited.rows].sort((a, b) => (a.start_time ?? '99:99').localeCompare(b.start_time ?? '99:99'))
-      : dayRows(day.lessons, all.lessons, id, date, closed).rows;
+      : dayRows(day.lessons, all.lessons, id, date, closed, choirs).rows;
     // מילוי מקום: לכל היום - בכותרת. רק בחלק מהשיעורים - עמודה של מי מלמד/ת
     const subs = [...new Set(rows.map((r) => r.substitute_id))];
     const daySub = subs.length === 1 && subs[0] ? maps.teacher.get(subs[0]) : undefined;
@@ -69,7 +70,7 @@ async function render(date: string, teacherId: number | null, edited?: { rows: D
     return pdfSectionsResponse(s.title, [s], { inline: true });
   }
 
-  const sections = [...dayTeacherIds(all.lessons, day.lessons, day.closures, date, locked)]
+  const sections = [...dayTeacherIds(all.lessons, day.lessons, day.closures, date, locked, choirs)]
     .map((id) => maps.teacher.get(id)).filter((t) => t !== undefined)
     .sort((a, b) => fullName(a).localeCompare(fullName(b), 'he'))
     .map((t) => section(t.id))

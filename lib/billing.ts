@@ -1,5 +1,5 @@
 import { BILLABLE, type ChargeKind, type PaymentTrack } from './constants';
-import { weekdayOf } from './day';
+import { isBillable, weekdayOf } from './day';
 import type { BillingSettings, Charge, DayLesson, FundCommitment, Payment } from './types';
 
 export type NewCharge = Omit<Charge, 'id' | 'commitment_on' | 'commitment_ref'>;
@@ -64,7 +64,7 @@ const pairOrder = (a: DayLesson, b: DayLesson) =>
 export function freePairLessons(rows: DayLesson[]): Set<number> {
   const free = new Set<number>();
   const byStudent = new Map<number, DayLesson[]>();
-  for (const r of rows.filter((x) => x.pair && BILLABLE.includes(x.attendance))) {
+  for (const r of rows.filter((x) => x.pair && !x.choir_id && BILLABLE.includes(x.attendance))) {
     byStudent.set(r.student_id, [...(byStudent.get(r.student_id) ?? []), r]);
   }
   for (const list of byStudent.values()) {
@@ -72,6 +72,28 @@ export function freePairLessons(rows: DayLesson[]): Set<number> {
   }
   return free;
 }
+
+/**
+ * מפגשי מקהלה שיוצאים חינם: אצל כל תלמידה, לפי הסדר, כל מפגש רביעי שהגיעה אליו (מפגש שלא הגיעה אליו לא נספר).
+ * rows: כל מפגשי המקהלה של התלמידות בימים סגורים (מההתחלה). מחזיר מזהי day_lessons
+ */
+export function freeChoirLessons(rows: DayLesson[]): Set<number> {
+  const free = new Set<number>();
+  const byStudent = new Map<number, DayLesson[]>();
+  for (const r of rows.filter((x) => x.choir_id && isBillable(x))) {
+    byStudent.set(r.student_id, [...(byStudent.get(r.student_id) ?? []), r]);
+  }
+  for (const list of byStudent.values()) {
+    list.sort(pairOrder).forEach((r, i) => { if ((i + 1) % PAIR_CYCLE === 0) free.add(r.id); });
+  }
+  return free;
+}
+
+/** השיעורים שיוצאים חינם: רביעי בזוג, ומפגש רביעי במקהלה */
+export const freeLessons = (rows: DayLesson[]) => new Set([...freePairLessons(rows), ...freeChoirLessons(rows)]);
+
+/** שורה שהחיוב שלה תלוי בשורות של ימים אחרים (סבב של 4) */
+export const inCycle = (r: Pick<DayLesson, 'pair' | 'choir_id'>) => r.pair || !!r.choir_id;
 
 // שיעור חינם (רביעי בזוג) מקבל מפתח משלו, כדי ששיעור שחויב ועכשיו חינם (או להפך) יוחלף
 const chargeKey = (c: { teacher_id: number | null; lesson_date: string; student_id: number; kind: string; amount: number }) =>
@@ -87,16 +109,16 @@ export function planCharges(
 ): { charges: NewCharge[]; unbilled: DayLesson[] } {
   const charges = new Map<string, NewCharge>();
   const unbilled: DayLesson[] = [];
-  for (const r of rows.filter((x) => BILLABLE.includes(x.attendance))) {
+  for (const r of rows.filter(isBillable)) {
     const t = track(r.student_id);
-    // השיעור הרביעי בזוג: שורת חיוב של 0 (שיופיע בחשבון), בלי השלמת מכבי ובלי פיקדון
+    // השיעור הרביעי בזוג (או המפגש הרביעי במקהלה): שורת חיוב של 0 (שיופיע בחשבון), בלי השלמת מכבי ובלי פיקדון
     const plan = free.has(r.id) ? [{ kind: 'lesson' as const, amount: 0, due_date: r.lesson_date }]
       : chargesForLesson(t, r.lesson_date, s);
     if (!plan) { unbilled.push(r); continue; }
     for (const p of plan) {
       const c: NewCharge = {
         student_id: r.student_id, teacher_id: r.teacher_id, lesson_date: r.lesson_date, track: t,
-        description: free.has(r.id) ? `${describe(r)} · חינם (רביעי בזוג)` : describe(r), ...p,
+        description: free.has(r.id) ? `${describe(r)} · חינם (רביעי ${r.choir_id ? 'במקהלה' : 'בזוג'})` : describe(r), ...p,
       };
       // אותו/ה תלמיד/ה פעמיים באותו יום אצל אותו/ה מורה: חיוב אחד
       if (!charges.has(chargeKey(c))) charges.set(chargeKey(c), c);

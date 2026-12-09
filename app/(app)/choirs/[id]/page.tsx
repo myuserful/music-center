@@ -33,7 +33,9 @@ export default async function ChoirPage({ params, searchParams }: { params: Prom
   return (
     <>
       <BackLink href="/choirs">כל המקהלות</BackLink>
-      <PageHead title={isNew ? 'מקהלה חדשה' : c.name!} />
+      <PageHead title={isNew ? 'מקהלה חדשה' : c.name!}>
+        {!isNew && <Link className="btn" href={`/choirs/print?choir=${id}`}>🖨️ הדפסת רשימה</Link>}
+      </PageHead>
       <Flash sp={sp} />
 
       <form action={saveChoir} className="card">

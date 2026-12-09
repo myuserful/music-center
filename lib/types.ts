@@ -170,6 +170,8 @@ export type DayLesson = {
   /** העברה חד-פעמית: מאיזה יום ומאיזה/ו מורה השיעור הועבר ליום הזה (לפני 0052: חסר) */
   moved_from?: string | null;
   moved_from_teacher?: number | null;
+  /** מפגש מקהלה (לפני 0069: חסר) */
+  choir_id?: number | null;
 };
 export type DayClosure = { teacher_id: number; lesson_date: string; closed_at: string };
 /** יום שנסגר סופית לכל המורים */

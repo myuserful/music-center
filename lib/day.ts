@@ -1,6 +1,8 @@
-import { ATTENDANCES, BILLABLE, DAYS, type Attendance, type PaymentTrack } from './constants';
+import { ATTENDANCES, BILLABLE, CHOIR_INSTRUMENT, DAYS, type Attendance, type PaymentTrack } from './constants';
 import { hhmm } from './time';
-import { isTimed, type Contact, type DayLesson, type DayStats, type Lesson, type TeacherExtra } from './types';
+import {
+  isTimed, type Choir, type Contact, type DayLesson, type DayStats, type Enrollment, type Lesson, type TeacherExtra,
+} from './types';
 
 /** שורה בסגירת יום (מה שנשמר במסד, בלי מזהה) */
 export type DayRow = {
@@ -15,7 +17,30 @@ export type DayRow = {
   /** העברה חד-פעמית: מאיזה יום ומאיזה/ו מורה השיעור הועבר ליום הזה */
   moved_from: string | null;
   moved_from_teacher: number | null;
+  /** מפגש מקהלה: כל תלמידה בשורה משלה. null = שיעור רגיל */
+  choir_id: number | null;
 };
+
+/** מקהלה במערכת הקבועה: מי המורה, מתי ואיפה, ומי התלמידות */
+export type ChoirSlot = {
+  choir_id: number; teacher_id: number; weekday: number; start_time: string; room_id: number;
+  instrument_id: number | null; student_ids: number[];
+};
+
+/** המקהלות של המערכת הקבועה, לסגירת יום */
+export function choirSlots(
+  { choirs, enrollments, instruments }: { choirs: Choir[]; enrollments: Enrollment[]; instruments: { id: number; name: string }[] },
+): ChoirSlot[] {
+  const instrumentId = instruments.find((i) => i.name === CHOIR_INSTRUMENT)?.id ?? null;
+  return choirs.map((c) => ({
+    choir_id: c.id, teacher_id: c.teacher_id, weekday: c.weekday, start_time: c.start_time, room_id: c.room_id,
+    instrument_id: instrumentId, student_ids: enrollments.filter((e) => e.choir_id === c.id).map((e) => e.student_id),
+  }));
+}
+
+/** מחויב/ת על השורה? שיעור: הגיע/ה, או לא הגיע/ה בלי הודעה. מקהלה: רק מי שהגיעה */
+export const isBillable = (r: { attendance: Attendance; choir_id?: number | null }) =>
+  (r.choir_id ? r.attendance === 'present' : BILLABLE.includes(r.attendance));
 
 /** "2026-10-20" -> 0..6 (ראשון = 0, כמו DAYS) */
 export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -51,16 +76,24 @@ export function mobilePhone(contacts: Contact[]): string {
 
 const byTime = (a: DayRow, b: DayRow) => (a.start_time ?? '99').localeCompare(b.start_time ?? '99');
 
-/** ברירת המחדל של היום: השיעורים הקבועים של המורה ביום הזה בשבוע */
-export function scheduledRows(lessons: Lesson[], teacherId: number, date: string): DayRow[] {
+/** ברירת המחדל של היום: השיעורים הקבועים של המורה ביום הזה בשבוע, והמקהלות שלו/ה (כל תלמידה בשורה) */
+export function scheduledRows(lessons: Lesson[], teacherId: number, date: string, choirs: ChoirSlot[] = []): DayRow[] {
   const weekday = weekdayOf(date);
-  return lessons.filter(isTimed).filter((l) => l.teacher_id === teacherId && l.weekday === weekday)
-    .map((l) => ({
-      lesson_id: l.id, student_id: l.student_id, instrument_id: l.instrument_id,
-      start_time: hhmm(l.start_time), room_id: l.room_id, attendance: 'present' as const, notes: '', substitute_id: null,
-      teacher_paid: null, pair: l.pair ?? false, moved_from: null, moved_from_teacher: null,
-    }))
-    .sort(byTime);
+  const base = {
+    attendance: 'present' as const, notes: '', substitute_id: null, teacher_paid: null, moved_from: null, moved_from_teacher: null,
+  };
+  return [
+    ...lessons.filter(isTimed).filter((l) => l.teacher_id === teacherId && l.weekday === weekday)
+      .map((l) => ({
+        ...base, lesson_id: l.id, student_id: l.student_id, instrument_id: l.instrument_id,
+        start_time: hhmm(l.start_time), room_id: l.room_id, pair: l.pair ?? false, choir_id: null,
+      })),
+    ...choirs.filter((c) => c.teacher_id === teacherId && c.weekday === weekday)
+      .flatMap((c) => c.student_ids.map((sid) => ({
+        ...base, lesson_id: null, student_id: sid, instrument_id: c.instrument_id,
+        start_time: hhmm(c.start_time), room_id: c.room_id, pair: false, choir_id: c.choir_id,
+      }))),
+  ].sort(byTime);
 }
 
 /**
@@ -68,11 +101,12 @@ export function scheduledRows(lessons: Lesson[], teacherId: number, date: string
  * locked = היום נסגר סופית: רק מה שנשמר בו, בלי מערכת השעות של היום (מורים שנוספו למערכת אחרי הסגירה לא נכנסים)
  */
 export function dayTeacherIds(
-  lessons: Lesson[], saved: DayLesson[], closures: { teacher_id: number }[], date: string, locked = false,
+  lessons: Lesson[], saved: DayLesson[], closures: { teacher_id: number }[], date: string, locked = false, choirs: ChoirSlot[] = [],
 ): Set<number> {
   const weekday = weekdayOf(date);
   return new Set([
     ...(locked ? [] : lessons.filter(isTimed).filter((l) => l.weekday === weekday).map((l) => l.teacher_id)),
+    ...(locked ? [] : choirs.filter((c) => c.weekday === weekday && c.student_ids.length).map((c) => c.teacher_id)),
     ...saved.map((d) => d.teacher_id),
     ...closures.map((c) => c.teacher_id),
   ]);
@@ -80,10 +114,10 @@ export function dayTeacherIds(
 
 /** השורות של מורה ביום: מה שנשמר, ואם לא נשמר כלום - מערכת השעות הקבועה */
 export function dayRows(
-  saved: DayLesson[], lessons: Lesson[], teacherId: number, date: string, closed: boolean,
+  saved: DayLesson[], lessons: Lesson[], teacherId: number, date: string, closed: boolean, choirs: ChoirSlot[] = [],
 ): { rows: DayRow[]; saved: boolean } {
   const mine = saved.filter((d) => d.teacher_id === teacherId && d.lesson_date === date);
-  if (!mine.length && !closed) return { rows: scheduledRows(lessons, teacherId, date), saved: false };
+  if (!mine.length && !closed) return { rows: scheduledRows(lessons, teacherId, date, choirs), saved: false };
   return {
     saved: true,
     rows: mine.map((d) => ({
@@ -94,6 +128,7 @@ export function dayRows(
       pair: d.pair ?? false,
       moved_from: d.moved_from ?? null,
       moved_from_teacher: d.moved_from_teacher ?? null,
+      choir_id: d.choir_id ?? null,
     })).sort(byTime),
   };
 }
@@ -107,12 +142,12 @@ export function parseRows(json: string, teacherId: number): DayRow[] | null {
   const rows: DayRow[] = [];
   for (const r of raw as Record<string, unknown>[]) {
     const student = id(r.student_id);
-    const [lesson, instrument, room, sub, movedTeacher] =
-      [id(r.lesson_id), id(r.instrument_id), id(r.room_id), id(r.substitute_id), id(r.moved_from_teacher)];
+    const [lesson, instrument, room, sub, movedTeacher, choir] =
+      [id(r.lesson_id), id(r.instrument_id), id(r.room_id), id(r.substitute_id), id(r.moved_from_teacher), id(r.choir_id)];
     const time = r.start_time ? String(r.start_time) : null;
     const movedFrom = r.moved_from ? String(r.moved_from) : null;
     const attendance = ATTENDANCES.find((a) => a === r.attendance);
-    if (!student || [lesson, instrument, room, sub, movedTeacher].some((v) => Number.isNaN(v)) || !attendance) return null;
+    if (!student || [lesson, instrument, room, sub, movedTeacher, choir].some((v) => Number.isNaN(v)) || !attendance) return null;
     if (time && !/^\d{2}:\d{2}$/.test(time)) return null;
     if (movedFrom && !validDate(movedFrom)) return null;
     rows.push({
@@ -124,6 +159,7 @@ export function parseRows(json: string, teacherId: number): DayRow[] | null {
       pair: r.pair === true,
       moved_from: movedFrom,
       moved_from_teacher: movedFrom ? movedTeacher : null,
+      choir_id: choir,
     });
   }
   return rows;
@@ -167,9 +203,10 @@ export function moveRow(
  * אי אפשר לחייב אותם, ולכן אי אפשר לסגור את היום עד שמעדכנים להם מסלול
  */
 export function unknownTrackStudents(
-  rows: Pick<DayRow, 'student_id' | 'attendance'>[], track: (studentId: number) => PaymentTrack | undefined,
+  rows: (Pick<DayRow, 'student_id' | 'attendance'> & { choir_id?: number | null })[],
+  track: (studentId: number) => PaymentTrack | undefined,
 ): number[] {
-  return [...new Set(rows.filter((r) => BILLABLE.includes(r.attendance) && (track(r.student_id) ?? 'unknown') === 'unknown')
+  return [...new Set(rows.filter((r) => isBillable(r) && (track(r.student_id) ?? 'unknown') === 'unknown')
     .map((r) => r.student_id))];
 }
 
@@ -258,10 +295,11 @@ export type TeacherDay = {
   replaced: DayLesson[];
 };
 
-/** כמה שיעורים לימד/ה בפועל: שיעור בזוג (שתי שורות באותו יום ושעה) נספר פעם אחת */
+/** כמה שיעורים לימד/ה בפועל: שיעור בזוג (שתי שורות באותו יום ושעה) נספר פעם אחת, וגם מפגש מקהלה */
 export function lessonCount(rows: DayLesson[]): number {
-  const pairs = new Set(rows.filter((r) => r.pair).map((r) => `${taughtBy(r)}:${r.lesson_date}:${r.start_time}`));
-  return rows.filter((r) => !r.pair).length + pairs.size;
+  const pairs = new Set(rows.filter((r) => r.pair && !r.choir_id).map((r) => `${taughtBy(r)}:${r.lesson_date}:${r.start_time}`));
+  const choirs = new Set(rows.filter((r) => r.choir_id).map((r) => `${taughtBy(r)}:${r.lesson_date}:${r.choir_id}`));
+  return rows.filter((r) => !r.pair && !r.choir_id).length + pairs.size + choirs.size;
 }
 
 /** היסטוריית ימים של מורה, מהחדש לישן */

@@ -24,6 +24,8 @@ export type DayStudent = {
 type Named = { id: number; name: string };
 type Props = {
   date: string; teachers: DayTeacher[]; students: DayStudent[]; instruments: Named[];
+  /** שמות המקהלות (לשורות של מפגש מקהלה) */
+  choirs: Named[];
   /** כל המורים הפעילים, לבחירת ממלא/ת מקום */
   allTeachers: Named[];
   /** היום נסגר סופית: רק צפייה */
@@ -34,10 +36,11 @@ type Props = {
   future: boolean;
 };
 
-export function DayBoard({ date, teachers, students, instruments, allTeachers, locked, canMove, future }: Props) {
+export function DayBoard({ date, teachers, students, instruments, choirs, allTeachers, locked, canMove, future }: Props) {
   const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
   const instrumentName = useMemo(() => new Map(instruments.map((i) => [i.id, i.name])), [instruments]);
   const teacherName = useMemo(() => new Map(allTeachers.map((t) => [t.id, t.name])), [allTeachers]);
+  const choirName = useMemo(() => new Map(choirs.map((c) => [c.id, c.name])), [choirs]);
   return (
     <div className="day-cards">
       {teachers.map((t) => (
@@ -45,7 +48,7 @@ export function DayBoard({ date, teachers, students, instruments, allTeachers, l
         <TeacherDay
           key={`${t.id}:${t.closedAt}:${JSON.stringify(t.rows)}`}
           date={date} teacher={t} students={students} studentMap={studentMap}
-          instruments={instruments} instrumentName={instrumentName}
+          instruments={instruments} instrumentName={instrumentName} choirName={choirName}
           allTeachers={allTeachers} teacherName={teacherName} locked={locked} canMove={canMove} future={future}
         />
       ))}
@@ -54,16 +57,17 @@ export function DayBoard({ date, teachers, students, instruments, allTeachers, l
 }
 
 type Row = DayRow & { key: number };
+const CHOIR_ATTENDANCES = ATTENDANCES.filter((a) => a !== 'excused');
 let nextKey = 1;
 const strip = (rows: Row[]): DayRow[] => rows.map(({ key: _, ...r }) => r);
 const fmtClosed = (iso: string) =>
   new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 function TeacherDay({
-  date, teacher: t, students, studentMap, instruments, instrumentName, allTeachers, teacherName, locked, canMove, future,
+  date, teacher: t, students, studentMap, instruments, instrumentName, choirName, allTeachers, teacherName, locked, canMove, future,
 }: {
   date: string; teacher: DayTeacher; students: DayStudent[]; studentMap: Map<number, DayStudent>;
-  instruments: Named[]; instrumentName: Map<number, string>; allTeachers: Named[]; teacherName: Map<number, string>;
+  instruments: Named[]; instrumentName: Map<number, string>; choirName: Map<number, string>; allTeachers: Named[]; teacherName: Map<number, string>;
   locked: boolean; canMove: boolean; future: boolean;
 }) {
   const [rows, setRows] = useState<Row[]>(() => t.rows.map((r) => ({ ...r, key: nextKey++ })));
@@ -112,7 +116,7 @@ function TeacherDay({
       teacher_paid: null,
       // שיעור שנוסף ליום (השלמה וכו') לא נספר בסבב של שיעור בזוג
       pair: false,
-      moved_from: null, moved_from_teacher: null,
+      moved_from: null, moved_from_teacher: null, choir_id: null,
     }]);
     setQuery('');
   };
@@ -143,6 +147,8 @@ function TeacherDay({
             הועבר/ה מ{dayLabel(r.moved_from)}
             {r.moved_from_teacher && r.moved_from_teacher !== t.id && ` (${teacherName.get(r.moved_from_teacher) ?? ''})`}
           </span>
+        ) : r.choir_id ? (
+          <span className="chip chip-choir" title="מפגש מקהלה: מחייבים רק מי שהגיעה, וכל מפגש רביעי חינם">🎵 מקהלה {choirName.get(r.choir_id) ?? ''}</span>
         ) : !r.lesson_id && <span className="chip chip-plain">נוסף ליום הזה</span>}
         {r.pair && <span className="chip chip-plain" title="שיעור בזוג: מכל 4 שיעורים, הרביעי חינם">👥 בזוג</span>}
         {lesson && lesson.status !== 'confirmed' && <span className={`badge badge-${lesson.status}`}>{STATUS_LABELS[lesson.status]}</span>}
@@ -197,7 +203,7 @@ function TeacherDay({
                     <td>{r.substitute_id ? <span className="chip chip-sub">{subName(r.substitute_id)}</span> : <span className="muted">קבוע/ה</span>}</td>
                     <td>
                       {ATTENDANCE_LABELS[r.attendance]}
-                      <div className={`pay-mark${isPaid(r) ? ' on' : ''}`}>{isPaid(r) ? 'משולם למורה' : 'לא משולם למורה'}</div>
+                      {!r.choir_id && <div className={`pay-mark${isPaid(r) ? ' on' : ''}`}>{isPaid(r) ? 'משולם למורה' : 'לא משולם למורה'}</div>}
                     </td>
                     <td>{r.notes}</td>
                   </tr>
@@ -254,13 +260,13 @@ function TeacherDay({
                     </td>
                     <td>{studentCell(r)}</td>
                     <td>
-                      <select
+                      {r.choir_id ? (r.instrument_id ? instrumentName.get(r.instrument_id) : 'מקהלה') : <select
                         aria-label="כלי" value={r.instrument_id ?? ''}
                         onChange={(e) => update(r.key, { instrument_id: Number(e.target.value) || null })}
                       >
                         <option value="">—</option>
                         {instruments.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-                      </select>
+                      </select>}
                     </td>
                     <td>
                       <select
@@ -274,7 +280,8 @@ function TeacherDay({
                     </td>
                     <td>
                       <div className="att-seg" role="group" aria-label="נוכחות">
-                        {ATTENDANCES.map((a) => (
+                        {/* מקהלה: אין "ביטלה מראש" (מי שלא הגיעה לא מחויבת בכל מקרה) */}
+                        {(r.choir_id ? CHOIR_ATTENDANCES : ATTENDANCES).map((a) => (
                           <button
                             key={a} type="button" className={r.attendance === a ? `on att-btn-${a}` : ''}
                             aria-pressed={r.attendance === a} onClick={() => update(r.key, { attendance: a })}
@@ -283,10 +290,10 @@ function TeacherDay({
                           </button>
                         ))}
                       </div>
-                      <label className={`pay-check${r.teacher_paid !== null ? ' manual' : ''}`} title="האם המורה מקבל/ת שכר על השיעור הזה. נקבע לפי הכלל, ואפשר לשנות">
+                      {!r.choir_id && <label className={`pay-check${r.teacher_paid !== null ? ' manual' : ''}`} title="האם המורה מקבל/ת שכר על השיעור הזה. נקבע לפי הכלל, ואפשר לשנות">
                         <input type="checkbox" checked={isPaid(r)} onChange={(e) => setPaid(r, e.target.checked)} />
                         משולם למורה{r.teacher_paid !== null && ' (ידני)'}
-                      </label>
+                      </label>}
                     </td>
                     <td>
                       <input
@@ -295,7 +302,7 @@ function TeacherDay({
                       />
                     </td>
                     <td className="nowrap">
-                      {canMove && (
+                      {canMove && !r.choir_id && (
                         <button
                           type="button" className={`btn btn-xs btn-ghost${moving === r.key ? ' on' : ''}`}
                           title="העברה חד-פעמית ליום אחר, לשעה אחרת או למורה אחר/ת" aria-expanded={moving === r.key}

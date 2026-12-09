@@ -5,8 +5,8 @@ import { Empty, Flash, one, PageHead, type SP } from '@/components/ui';
 import { lockWholeDay, setDayTracks, unlockDay } from '@/lib/actions/day';
 import { DAYS, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS } from '@/lib/constants';
 import {
-  addDays, dayLabel, dayRows, dayTeacherIds, dmy, hoursLabel, israelToday, mobilePhone, scheduledRows, unknownTrackStudents,
-  validDate, weekdayOf,
+  addDays, choirSlots, dayLabel, dayRows, dayTeacherIds, dmy, hoursLabel, israelToday, mobilePhone, scheduledRows,
+  unknownTrackStudents, validDate, weekdayOf,
 } from '@/lib/day';
 import { autoLockOverdue } from '@/lib/dayLock';
 import { loadAll, loadDay } from '@/lib/data';
@@ -28,22 +28,25 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
   // יום שנפתח בחריגה לתיקון: פתוח כרגיל, עד שסוגרים אותו שוב
   const locked = day.lock && !day.lock.unlocked_at ? day.lock : null;
   const added = locked ? null : Number(one(sp.add)) || null;
+  // מקהלות: כל תלמידה בשורה ביום של המורה של המקהלה (אחרי 0069)
+  const choirs = day.missingChoir ? [] : choirSlots(all);
+  const choirToday = all.choirs.some((c) => c.weekday === weekday && all.enrollments.some((e) => e.choir_id === c.id));
 
   const closedAt = new Map(day.closures.map((c) => [c.teacher_id, c.closed_at]));
   // מורים עם שיעורים קבועים ביום הזה, מי שכבר נשמר לו משהו, ומורה שהוסיפו ידנית
   // ביום שנסגר סופית: בדיוק מה שהיה ברגע הסגירה, בלי שינויים שנעשו אחר כך במערכת השעות
-  const teacherIds = dayTeacherIds(all.lessons, day.lessons, day.closures, date, !!locked);
+  const teacherIds = dayTeacherIds(all.lessons, day.lessons, day.closures, date, !!locked, choirs);
   if (added) teacherIds.add(added);
 
   const teachers: DayTeacher[] = [...teacherIds].map((id) => maps.teacher.get(id)!).filter(Boolean)
     .sort((a, b) => fullName(a).localeCompare(fullName(b), 'he'))
     .map((t) => {
       const closed = !!locked || closedAt.has(t.id);
-      const { rows, saved } = dayRows(day.lessons, all.lessons, t.id, date, closed);
+      const { rows, saved } = dayRows(day.lessons, all.lessons, t.id, date, closed, choirs);
       const hours = all.hours.filter((h) => h.teacher_id === t.id && h.weekday === weekday);
       return {
         id: t.id, name: fullName(t), rows, saved, closedAt: closedAt.get(t.id) ?? null,
-        scheduledCount: scheduledRows(all.lessons, t.id, date).length,
+        scheduledCount: scheduledRows(all.lessons, t.id, date, choirs).length,
         instrumentIds: all.teacherInstrumentIds(t.id),
         roomId: hours.find((h) => h.room_id)?.room_id ?? t.room_id,
         firstTime: hours[0]?.start_time.slice(0, 5) ?? null,
@@ -148,6 +151,11 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
           <p className="muted">אפשר לעדכן כאן לכולם בבת אחת (ברירת המחדל: פרטי). שינויים שלא שמרת בכרטיסים לא נשמרים בעדכון.</p>
         </TrackForm>
       )}
+      {!day.missingTables && day.missingChoir && choirToday && !locked && (
+        <div className="flash flash-error" role="alert">
+          כדי לסמן נוכחות במקהלה ולחייב את התלמידות לפי יום צריך להריץ את 0069_choir_days.sql ב-Supabase.
+        </div>
+      )}
       {day.lock?.unlocked_at && (
         <div className="flash flash-error" role="alert">
           היום הזה נפתח אחרי שנסגר סופית. הוא לא ייסגר שוב אוטומטית: אחרי התיקון צריך ללחוץ על &quot;סגירת כל היום&quot;.
@@ -168,6 +176,7 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
           teachers={teachers}
           students={students}
           instruments={all.instruments.map((i) => ({ id: i.id, name: i.name }))}
+          choirs={all.choirs.map((c) => ({ id: c.id, name: c.name }))}
           allTeachers={all.teachers.filter((t) => t.active).map((t) => ({ id: t.id, name: fullName(t) }))
             .sort((a, b) => a.name.localeCompare(b.name, 'he'))}
         />

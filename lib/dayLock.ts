@@ -2,8 +2,8 @@ import 'server-only';
 import { activityDays, ACTIVITY_YEAR } from './activityDays';
 import { billClosedDays } from './charging';
 import { LESSON_MINUTES } from './constants';
-import { addDays, dayRows, dayStats, dayTeacherIds, israelToday, overdueDates, unknownTrackStudents } from './day';
-import { loadAll } from './data';
+import { addDays, choirSlots, dayRows, dayStats, dayTeacherIds, israelToday, overdueDates, unknownTrackStudents } from './day';
+import { hasChoirDays, loadAll } from './data';
 import { oncePerKey } from './oncePerKey';
 import type { DB } from './supabase/server';
 import { fullName, type DayClosure, type DayLesson, type DayStats, type TeacherExtra } from './types';
@@ -32,7 +32,9 @@ export async function lockDays(
 ): Promise<Map<string, DayStats>> {
   const out = new Map<string, DayStats>();
   if (!dates.length) return out;
-  const all = await loadAll(db);
+  const [all, choirDays] = await Promise.all([loadAll(db), hasChoirDays(db)]);
+  // מקהלות: רק אחרי 0069 (לפני זה אין איפה לשמור את המקהלה ביום)
+  const choirs = choirDays ? choirSlots(all) : [];
   for (const date of dates) {
     const [saved, closures] = (await Promise.all([
       db.from('day_lessons').select('*').eq('lesson_date', date),
@@ -40,9 +42,9 @@ export async function lockDays(
     ])).map(check);
     const lessons = saved.data as DayLesson[];
     const closed = new Set((closures.data as DayClosure[]).map((c) => c.teacher_id));
-    const toClose = [...dayTeacherIds(all.lessons, lessons, closures.data as DayClosure[], date)]
+    const toClose = [...dayTeacherIds(all.lessons, lessons, closures.data as DayClosure[], date, false, choirs)]
       .filter((id) => !closed.has(id))
-      .map((id) => ({ id, rows: dayRows(lessons, all.lessons, id, date, false).rows }));
+      .map((id) => ({ id, rows: dayRows(lessons, all.lessons, id, date, false, choirs).rows }));
 
     // סגירה ביד: לא סוגרים כשיש תלמידים בלי מסלול תשלום (סגירה אוטומטית סוגרת, והם נשארים לא מחויבים)
     if (requireTracks) {

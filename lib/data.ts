@@ -191,9 +191,15 @@ async function loadBillingCore(db: DB, studentId?: number) {
   };
 }
 
+/** 0069 (מקהלה בסגירת יום) כבר הורצה? עד אז המקהלות לא נכנסות לסגירת היום */
+export async function hasChoirDays(db: DB): Promise<boolean> {
+  const { error } = await db.from('day_lessons').select('choir_id').limit(1);
+  return !error;
+}
+
 /** סגירת יום: השיעורים שנשמרו והמורים שסגרו את היום */
 export async function loadDay(db: DB, date: string) {
-  const [lessons, closures, sub, lock, extras, movedOut] = await Promise.all([
+  const [lessons, closures, sub, lock, extras, movedOut, choirDays] = await Promise.all([
     db.from('day_lessons').select('*').eq('lesson_date', date).order('start_time'),
     db.from('day_closures').select('*').eq('lesson_date', date),
     // 0040 (מילוי מקום) כבר הורצה?
@@ -202,12 +208,14 @@ export async function loadDay(db: DB, date: string) {
     db.from('day_locks').select('*').eq('lesson_date', date).maybeSingle(),
     db.from('teacher_extras').select('*').eq('extra_date', date).not('minutes', 'is', null).order('id'),
     db.from('day_lessons').select('*').eq('moved_from', date),
+    hasChoirDays(db),
   ]);
   const firstError = [lessons, closures].find((r) => r.error)?.error;
   // עד שמריצים את 0039: מציגים את מערכת השעות הקבועה, בלי אפשרות לשמור
   if (firstError?.code === '42P01' || firstError?.code === 'PGRST205') {
     return { lessons: [] as DayLesson[], closures: [] as DayClosure[], missingTables: true, missingSubstitute: true,
-      missingLock: true, lock: null as DayLock | null, extras: [] as TeacherExtra[], movedOut: [] as DayLesson[] };
+      missingLock: true, lock: null as DayLock | null, extras: [] as TeacherExtra[], movedOut: [] as DayLesson[],
+      missingChoir: true };
   }
   if (firstError) throw new Error(firstError.message);
   return { lessons: lessons.data as DayLesson[], closures: closures.data as DayClosure[], missingTables: false,
@@ -216,6 +224,7 @@ export async function loadDay(db: DB, date: string) {
     lock: (lock.data ?? null) as DayLock | null,
     extras: (extras.data ?? []) as TeacherExtra[],
     movedOut: (movedOut.data ?? []) as DayLesson[],
+    missingChoir: !choirDays,
   };
 }
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, attendedDates, dayRows, dayTeacherIds, dayStats, hoursLabel, mobilePhone, moveRow, overdueDates, parseRows, scheduledRows, shortName, teacherDays,
+  addDays, attendedDates, lessonCount, dayRows, dayTeacherIds, dayStats, hoursLabel, mobilePhone, moveRow, overdueDates, parseRows, scheduledRows, shortName, teacherDays,
   unknownTrackStudents, weekdayOf,
-  type DayRow,
+  type ChoirSlot, type DayRow,
 } from './day';
 import type { PaymentTrack } from './constants';
 import type { Contact, DayLesson, Lesson } from './types';
@@ -57,7 +57,7 @@ describe('day', () => {
   });
 
   it('parses form rows and rejects bad ones', () => {
-    const ok = [{ lesson_id: null, student_id: 3, instrument_id: 5, start_time: '16:15', room_id: null, attendance: 'present', notes: ' x ', substitute_id: 4, teacher_paid: null, pair: false, moved_from: null, moved_from_teacher: null }];
+    const ok = [{ lesson_id: null, student_id: 3, instrument_id: 5, start_time: '16:15', room_id: null, attendance: 'present', notes: ' x ', substitute_id: 4, teacher_paid: null, pair: false, moved_from: null, moved_from_teacher: null, choir_id: null }];
     expect(parseRows(JSON.stringify(ok), 1)).toEqual([{ ...ok[0], notes: 'x' }]);
     // מילוי מקום של המורה עצמו/ה = בלי מילוי מקום
     expect(parseRows(JSON.stringify([{ ...ok[0], substitute_id: 1 }]), 1)?.[0].substitute_id).toBeNull();
@@ -114,7 +114,7 @@ describe('attendedDates', () => {
 describe('moveRow', () => {
   const r = (student: number, time: string, extra: Partial<DayRow> = {}): DayRow => ({
     lesson_id: student * 10, student_id: student, instrument_id: 5, start_time: time, room_id: 3, attendance: 'present',
-    notes: '', substitute_id: null, teacher_paid: null, pair: false, moved_from: null, moved_from_teacher: null, ...extra,
+    notes: '', substitute_id: null, teacher_paid: null, pair: false, moved_from: null, moved_from_teacher: null, choir_id: null, ...extra,
   });
   // רביעי 04/11 -> שני 02/11
   const base = { fromDate: '2026-11-04', fromTeacher: 1, toDate: '2026-11-02', toTeacher: 1, toTime: '15:00', toRoom: 4 };
@@ -174,5 +174,34 @@ describe('closing the whole day', () => {
       teachers: 2, students: 2, lessons: 5, present: 2, absent: 1, excused: 1, cancelled: 1,
       substitutes: 1, added: 1, moved: 1, teacherMinutes: 4 * 30 + 10, extraMinutes: 10, charged: 215, unbilled: 1,
     });
+  });
+});
+
+describe('מקהלה בסגירת יום', () => {
+  // יום שלישי 20/10/2026
+  const slots: ChoirSlot[] = [{ choir_id: 7, teacher_id: 2, weekday: 2, start_time: '17:00:00', room_id: 4, instrument_id: 9, student_ids: [50, 51] }];
+
+  it('המורה של המקהלה מקבל/ת ביום שלה שורה לכל תלמידה', () => {
+    expect([...dayTeacherIds([], [], [], '2026-10-20', false, slots)]).toEqual([2]);
+    const rows = scheduledRows([], 2, '2026-10-20', slots);
+    expect(rows.map((r) => [r.student_id, r.choir_id, r.start_time, r.lesson_id])).toEqual([[50, 7, '17:00', null], [51, 7, '17:00', null]]);
+    expect(scheduledRows([], 2, '2026-10-21', slots)).toEqual([]);
+  });
+
+  it('יום נעול לא מוסיף מקהלות שלא נשמרו', () => {
+    expect(dayTeacherIds([], [], [], '2026-10-20', true, slots).size).toBe(0);
+  });
+
+  it('מפגש מקהלה נספר למורה כשיעור אחד', () => {
+    const d = (id: number, student: number): DayLesson => ({
+      id, lesson_date: '2026-10-20', teacher_id: 2, student_id: student, lesson_id: null, instrument_id: 9, start_time: '17:00:00',
+      room_id: 4, attendance: 'present', notes: '', substitute_id: null, teacher_paid: null, pair: false, choir_id: 7,
+    });
+    expect(lessonCount([d(1, 50), d(2, 51), d(3, 52)])).toBe(1);
+  });
+
+  it('תלמידה בלי מסלול שלא הגיעה למקהלה לא חוסמת', () => {
+    const rows = [{ student_id: 50, attendance: 'absent' as const, choir_id: 7 }, { student_id: 51, attendance: 'present' as const, choir_id: 7 }];
+    expect(unknownTrackStudents(rows, () => 'unknown')).toEqual([51]);
   });
 });

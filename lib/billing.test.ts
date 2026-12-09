@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  account, addMonths, chargesForLesson, diffCharges, dropWaived, freePairLessons, monthRequest, paymentCoverage, planCharges, planReceipts, planSiblingDiscounts, remainingLessonDates, siblingCounted,
+  account, addMonths, chargesForLesson, diffCharges, dropWaived, freeChoirLessons, freePairLessons, monthRequest, paymentCoverage, planCharges, planReceipts, planSiblingDiscounts, remainingLessonDates, siblingCounted,
   type NewCharge,
 } from './billing';
 import type { PaymentTrack } from './constants';
@@ -423,5 +423,40 @@ describe('לאומית: התחייבויות לפי כמות', () => {
     const a = account([lesson('2026-10-20'), lesson('2026-11-10')], [], '2026-11-10', [fc(2)]);
     expect(a.commitments).toHaveLength(0);
     expect(a.commitmentsSurplus).toBe(0);
+  });
+});
+
+describe('מקהלה: מחייבים רק מי שהגיעה, וכל מפגש רביעי חינם', () => {
+  const choir = (id: number, date: string, attendance: DayLesson['attendance'] = 'present'): DayLesson =>
+    ({ ...row(1, attendance, date), id, choir_id: 7 });
+
+  it('מי שלא הגיעה (או שהמורה ביטל/ה) לא מחויבת, מי שהגיעה מחויבת לפי המסלול', () => {
+    const rows = [
+      { ...row(1), choir_id: 7 }, { ...row(2, 'absent'), choir_id: 7 }, { ...row(3, 'cancelled'), choir_id: 7 },
+    ];
+    const { charges } = planCharges(rows, () => 'private', S, () => 'מקהלה');
+    expect(charges.map((c) => [c.student_id, c.amount])).toEqual([[1, 75]]);
+  });
+
+  it('תלמידה בלי מסלול שלא הגיעה לא חוסמת את הסגירה', () => {
+    const { unbilled } = planCharges([{ ...row(1, 'absent'), choir_id: 7 }], () => 'unknown', S, () => '');
+    expect(unbilled).toEqual([]);
+  });
+
+  it('כל מפגש רביעי שהגיעה אליו חינם, מפגש שלא הגיעה אליו לא נספר', () => {
+    const rows = [
+      choir(1, '2026-10-06'), choir(2, '2026-10-13', 'absent'), choir(3, '2026-10-20'), choir(4, '2026-10-27'),
+      choir(5, '2026-11-03'), choir(6, '2026-11-10'),
+    ];
+    expect([...freeChoirLessons(rows)]).toEqual([5]);
+    const { charges } = planCharges(rows, () => 'maccabi_split', S, () => 'מקהלה', freeChoirLessons(rows));
+    const free = charges.filter((c) => c.lesson_date === '2026-11-03');
+    expect(free.map((c) => [c.kind, c.amount])).toEqual([['lesson', 0]]);
+    expect(free[0].description).toContain('רביעי במקהלה');
+  });
+
+  it('מקהלה לא נספרת בסבב של שיעור בזוג', () => {
+    const rows = [1, 2, 3, 4].map((i) => ({ ...choir(i, `2026-10-0${i}`), pair: true }));
+    expect(freePairLessons(rows).size).toBe(0);
   });
 });

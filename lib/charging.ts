@@ -1,5 +1,5 @@
 import 'server-only';
-import { diffCharges, dropWaived, freePairLessons, planCharges, planSiblingDiscounts, type NewCharge } from './billing';
+import { diffCharges, dropWaived, freeLessons, inCycle, planCharges, planSiblingDiscounts, type NewCharge } from './billing';
 import type { PaymentTrack } from './constants';
 import { dmy } from './day';
 import type { DB } from './supabase/server';
@@ -8,8 +8,8 @@ import type { BillingSettings, Charge, DayClosure, DayLesson } from './types';
 const MISSING = ['42P01', 'PGRST205', 'PGRST204', '42703'];
 const missingMsg = 'צריך להריץ את 0041_lesson_billing.sql ב-Supabase';
 
-/** "שיעור בזוג פסנתר 20/10/2026" */
-const lessonLabel = (r: DayLesson, instrument: Map<number, string>) =>
+/** "שיעור בזוג פסנתר 20/10/2026", "מקהלה 20/10/2026" */
+const lessonLabel = (r: DayLesson, instrument: Map<number, string>) => r.choir_id ? `מקהלה ${dmy(r.lesson_date)}` :
   `שיעור ${r.pair ? 'בזוג ' : ''}${r.instrument_id ? instrument.get(r.instrument_id) ?? '' : ''} ${dmy(r.lesson_date)}`.replace(/\s+/g, ' ');
 
 /** חיובים שנמחקו ביד. לפני 0057 הטבלה לא קיימת - אין כאלה */
@@ -92,18 +92,22 @@ export async function billClosedDays(db: DB, { from, to, teacherId }: { from: st
 
   // שיעורים בזוג: מכל 4 הרביעי חינם, בספירה רציפה מההתחלה. לכן צריך את כל השיעורים בזוג של התלמידים האלה,
   // ושינוי ביום אחד (סגירה, ביטול סגירה, נוכחות) מחייב מחדש גם את הימים הסגורים שאחריו
-  const pairStudents = [...new Set((rows.data as DayLesson[]).filter((r) => r.pair).map((r) => r.student_id))];
+  // גם במקהלה: מכל 4 מפגשים שהתלמידה הגיעה אליהם, הרביעי חינם (אותה ספירה רציפה)
+  const cycleRows = (rows.data as DayLesson[]).filter(inCycle);
+  const pairStudents = [...new Set(cycleRows.map((r) => r.student_id))];
   let free = new Set<number>();
   if (pairStudents.length) {
-    const all = await db.from('day_lessons').select('*').in('student_id', pairStudents).eq('pair', true);
+    const q = db.from('day_lessons').select('*').in('student_id', pairStudents);
+    // לפני 0069 אין choir_id, ואז גם אין שורות מקהלה
+    const all = await (cycleRows.some((r) => r.choir_id) ? q.or('pair.eq.true,choir_id.not.is.null') : q.eq('pair', true));
     if (all.error) throw new Error(all.error.message);
-    const pairRows = all.data as DayLesson[];
+    const pairRows = (all.data as DayLesson[]).filter(inCycle);
     const allClosures = await db.from('day_closures').select('*')
       .in('teacher_id', [...new Set(pairRows.map((r) => r.teacher_id))]);
     if (allClosures.error) throw new Error(allClosures.error.message);
     for (const c of allClosures.data as DayClosure[]) closed.add(`${c.teacher_id}:${c.lesson_date}`);
     const closedPair = pairRows.filter(isClosed);
-    free = freePairLessons(closedPair);
+    free = freeLessons(closedPair);
 
     const later = closedPair.filter((r) => r.lesson_date > to);
     if (later.length) {
@@ -172,7 +176,7 @@ export async function rebillStudent(db: DB, studentId: number) {
   const track = student.data!.payment_track as PaymentTrack;
   const plan = planCharges(closedRows, () => track, settings.data as BillingSettings,
     (r) => lessonLabel(r, instrument),
-    freePairLessons(closedRows.filter((r) => r.pair)));
+    freeLessons(closedRows));
   // חיובים של ימים שכבר לא סגורים לא נבדקים כאן (כמו בחיוב יום)
   const current = (existing.data as Charge[]).filter(notDiscount).filter((c) => closed.has(`${c.teacher_id}:${c.lesson_date}`));
   const { insert, remove } = diffCharges(current, dropWaived(plan.charges, await loadWaived(db, [studentId])), true);

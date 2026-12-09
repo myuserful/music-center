@@ -7,8 +7,8 @@ import {
   addPayment, issueInternal, issueReceipt, rebillMonth, saveBillingSettings, setCheckStatus, setCommitmentNotified, testSumit,
 } from '@/lib/actions/payments';
 import { account, effectiveAmount, maccabiPart, monthLabel, shekel } from '@/lib/billing';
-import { BILLABLE, DAYS, HEALTH_FUND_LABELS, PAYMENT_METHOD_LABELS, PAYMENT_TRACK_LABELS } from '@/lib/constants';
-import { addDays, dmy, weekdayOf } from '@/lib/day';
+import { DAYS, HEALTH_FUND_LABELS, PAYMENT_METHOD_LABELS, PAYMENT_TRACK_LABELS } from '@/lib/constants';
+import { addDays, dmy, isBillable, weekdayOf } from '@/lib/day';
 import { loadAll, loadBilling, loadReceipts } from '@/lib/data';
 import { autoLockOverdue } from '@/lib/dayLock';
 import { createClient } from '@/lib/supabase/server';
@@ -106,7 +106,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: SP 
 
   // שיעורים בימים סגורים שלא חויבו: תלמידים במסלול לא ידוע
   const unbilled = [...new Set(dayLessons
-    .filter((r) => closed.has(`${r.teacher_id}:${r.lesson_date}`) && BILLABLE.includes(r.attendance))
+    .filter((r) => closed.has(`${r.teacher_id}:${r.lesson_date}`) && isBillable(r))
     .map((r) => r.student_id))]
     .filter((id) => maps.student.get(id)?.payment_track === 'unknown');
 
