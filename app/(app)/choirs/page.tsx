@@ -20,6 +20,7 @@ export default async function ChoirsPage({ searchParams }: { searchParams: SP })
   return (
     <>
       <PageHead title="מקהלות" sub={`מפגש קבוצתי שבועי, עד ${CHOIR_CAPACITY} ילדים ומורה אחד/ת`}>
+        <Link className="btn" href="/choirs/print">🖨️ הדפסת רשימות</Link>
         <Link className="btn btn-primary" href="/choirs/new">+ מקהלה חדשה</Link>
       </PageHead>
       <Flash sp={sp} />
