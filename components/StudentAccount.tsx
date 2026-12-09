@@ -3,7 +3,7 @@ import { DeletePaymentButton } from '@/components/DeletePaymentButton';
 import { PaymentFields } from '@/components/PaymentFields';
 import { Empty } from '@/components/ui';
 import {
-  addCharge, addFundCommitment, addLessonCharge, addManualReceipt, addPayment, deleteCharge, deleteFundCommitment, deleteReceipt, issueInternal, issueReceipt, markCommitment, setCommitmentTransferred, stopAfterTrial,
+  addCharge, addFundCommitment, addLessonCharge, addManualReceipt, addPayment, deleteCharge, deleteFundCommitment, deleteReceipt, issueInternal, issueReceipt, markCommitment, setCommitmentCount, setCommitmentTransferred, stopAfterTrial,
   transferCommitments, undoCommitment,
 } from '@/lib/actions/payments';
 import {
@@ -232,6 +232,12 @@ export function StudentAccount({
                       {fc.transferred_on && ` · ${dmy(fc.transferred_on)}`}
                     </div>
                   </div>
+                  <form action={setCommitmentCount} className="row-form" title="תיקון אם נרשמו בטעות יותר (או פחות) התחייבויות">
+                    <input type="hidden" name="id" value={fc.id} />
+                    <input type="hidden" name="back" value={here} />
+                    <label>התקבלו<input name="count" type="number" min={Math.max(1, fc.transferred ?? 0)} step="1" defaultValue={fc.count} required style={{ width: 60 }} /></label>
+                    <button className="btn btn-xs btn-ghost">תיקון</button>
+                  </form>
                   <form action={setCommitmentTransferred} className="row-form">
                     <input type="hidden" name="id" value={fc.id} />
                     <input type="hidden" name="back" value={here} />

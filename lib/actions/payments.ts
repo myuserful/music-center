@@ -203,6 +203,22 @@ export async function deleteFundCommitment(fd: FormData) {
   done(back, 'ההתחייבויות נמחקו');
 }
 
+/** תיקון: כמה התחייבויות באמת התקבלו בקבוצה אחת (למשל נרשמו בטעות יותר). לא פחות ממה שכבר הועבר לקופה */
+export async function setCommitmentCount(fd: FormData) {
+  const db = await createClient();
+  const back = backTo(fd, HOME);
+  const id = num(fd, 'id')!;
+  const n = num(fd, 'count');
+  const { data: row, error: e1 } = await db.from('fund_commitments').select('*').eq('id', id).single();
+  if (e1 || !row) fail(back, e1 ? dbMessage(e1) : 'ההתחייבויות לא נמצאו');
+  const transferred = Number(row!.transferred ?? 0);
+  if (n === null || n < 1 || !Number.isInteger(n)) fail(back, 'יש למלא כמה התחייבויות התקבלו (לפחות 1). כדי למחוק את כל הקבוצה - ✕');
+  if (n! < transferred) fail(back, `כבר הועברו לקופה ${transferred} מהקבוצה הזו. קודם מתקנים את מספר ההעברות`);
+  const { error } = await db.from('fund_commitments').update({ count: n }).eq('id', id);
+  if (error) fail(back, dbMessage(error));
+  done(back, n === Number(row!.count) ? 'לא השתנה' : `תוקן: ${n} התחייבויות במקום ${row!.count}`);
+}
+
 const TRANSFER_MIGRATION = 'צריך להריץ את 0067_commitment_transfers.sql ב-Supabase';
 const transferError = (e: { code?: string; message: string }) =>
   e.code === 'PGRST204' || e.code === '42703' ? TRANSFER_MIGRATION : dbMessage(e);
