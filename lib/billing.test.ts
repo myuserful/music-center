@@ -8,7 +8,7 @@ import type { BillingSettings, Charge, DayLesson, Payment } from './types';
 
 const S: BillingSettings = {
   price_private: 75, price_maccabi_full: 140, price_maccabi_upfront: 45, price_maccabi_later: 95,
-  price_fund_deposit: 75, maccabi_later_months: 2, price_trial: 55,
+  price_fund_deposit: 75, maccabi_later_months: 2, price_trial: 55, price_clalit: 45, price_clalit_fund: 90,
 };
 const row = (student: number, attendance: DayLesson['attendance'] = 'present', date = '2026-10-20'): DayLesson => ({
   id: student, lesson_date: date, teacher_id: 1, student_id: student, lesson_id: null, instrument_id: null,
@@ -49,6 +49,10 @@ describe('chargesForLesson', () => {
       { kind: 'maccabi_later', amount: 95, due_date: '2026-12-20' },
     ]);
     expect(chargesForLesson('fund_deposit', '2026-10-20', S)).toEqual([{ kind: 'deposit', amount: 75, due_date: '2026-10-20' }]);
+    expect(chargesForLesson('clalit', '2026-10-20', S)).toEqual([
+      { kind: 'lesson', amount: 45, due_date: '2026-10-20' },
+      { kind: 'commitment', amount: 0, due_date: '2026-10-20' },
+    ]);
     expect(chargesForLesson('trial', '2026-10-20', S)).toEqual([{ kind: 'lesson', amount: 55, due_date: '2026-10-20' }]);
     expect(chargesForLesson('unknown', '2026-10-20', S)).toBeNull();
   });
@@ -146,6 +150,10 @@ describe('account', () => {
 });
 
 describe('monthRequest', () => {
+  it('כללית: 45 ₪ לשיעור, מראש לחודש', () => {
+    expect(monthRequest([2], '2026-10', '2026-10-20', 'clalit', S, 0)?.total).toBe(45 * 2);
+  });
+
   it('remaining weekly lessons this month times the upfront price, minus credit', () => {
     // אוקטובר 2026: ימי שלישי מ-20 והלאה = 20, 27
     expect(remainingLessonDates([2], '2026-10', '2026-10-20')).toEqual(['2026-10-20', '2026-10-27']);
@@ -458,5 +466,26 @@ describe('מקהלה: מחייבים רק מי שהגיעה, וכל מפגש ר�
   it('מקהלה לא נספרת בסבב של שיעור בזוג', () => {
     const rows = [1, 2, 3, 4].map((i) => ({ ...choir(i, `2026-10-0${i}`), pair: true }));
     expect(freePairLessons(rows).size).toBe(0);
+  });
+});
+
+describe('כללית: מסלול ברירת מחדל', () => {
+  it('חברי כללית מקבלים את מסלול כללית, לאומית התחייבות, מאוחדת פיקדון', async () => {
+    const { fundTrack } = await import('./constants');
+    expect(fundTrack('clalit')).toBe('clalit');
+    expect(fundTrack('leumit')).toBe('fund_commitment');
+    expect(fundTrack('meuhedet')).toBe('fund_deposit');
+  });
+});
+
+describe('כללית: חוב של 45 ₪ וגם התחייבות על כל שיעור', () => {
+  it('שיעור שעבר: חוב 45 להורים, והתחייבות חסרה עד שמביאים', () => {
+    const { charges } = planCharges([row(1)], () => 'clalit', S, () => '');
+    const saved = charges.map((c) => charge(c));
+    const a = account(saved, [], '2026-10-20');
+    expect(a.balance).toBe(-45);
+    expect(a.commitments).toHaveLength(1);
+    const after = account(saved, [pay(45)], '2026-10-20', [{ id: 1, student_id: 1, received_on: '2026-10-20', ref: '', count: 1, notes: '', transferred: 0, transferred_on: null }]);
+    expect([after.balance, after.commitments.length, after.commitmentsToTransfer]).toEqual([0, 0, 1]);
   });
 });

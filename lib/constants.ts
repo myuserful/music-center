@@ -122,12 +122,13 @@ export const TASK_TYPE_ICONS: Record<TaskType, string> = {
 };
 
 // ---- תשלומים ----
-export type PaymentTrack = 'private' | 'maccabi_full' | 'maccabi_split' | 'fund_deposit' | 'fund_commitment' | 'trial' | 'unknown';
-export const PAYMENT_TRACKS: PaymentTrack[] = ['private', 'maccabi_full', 'maccabi_split', 'fund_deposit', 'fund_commitment', 'trial', 'unknown'];
+export type PaymentTrack = 'private' | 'maccabi_full' | 'maccabi_split' | 'clalit' | 'fund_deposit' | 'fund_commitment' | 'trial' | 'unknown';
+export const PAYMENT_TRACKS: PaymentTrack[] = ['private', 'maccabi_full', 'maccabi_split', 'clalit', 'fund_deposit', 'fund_commitment', 'trial', 'unknown'];
 export const PAYMENT_TRACK_LABELS: Record<PaymentTrack, string> = {
   private: 'פרטי',
   maccabi_full: 'מכבי: מחיר מלא מראש',
   maccabi_split: 'מכבי: חלק מראש + זיכוי מכבי',
+  clalit: 'כללית: 45 ₪ מההורים + התחייבות על כל שיעור',
   fund_deposit: 'קופה אחרת: פיקדון עד התחייבות',
   fund_commitment: 'קופה: התחייבות על כל שיעור, בלי פיקדון (לאומית)',
   trial: 'שיעור ניסיון בלבד (לא ממשיך/ה)',
@@ -137,8 +138,9 @@ export const PAYMENT_TRACK_LABELS: Record<PaymentTrack, string> = {
 /** קופות שעובדות עם התחייבויות (פיקדון עד שההורים מביאים התחייבות, ובלאומית התחייבות בלי פיקדון) */
 export type CommitmentFund = 'clalit' | 'leumit' | 'meuhedet';
 export const COMMITMENT_FUNDS: CommitmentFund[] = ['clalit', 'leumit', 'meuhedet'];
-/** המסלול שמתאים לקופה: בלאומית התחייבות בלי פיקדון, בכללית ומאוחדת פיקדון עד התחייבות */
-export const fundTrack = (fund: CommitmentFund): PaymentTrack => (fund === 'leumit' ? 'fund_commitment' : 'fund_deposit');
+/** המסלול שמתאים לקופה: בכללית 45 ₪ לשיעור (יש אישור מהקופה), בלאומית התחייבות בלי פיקדון, במאוחדת פיקדון עד התחייבות */
+export const fundTrack = (fund: CommitmentFund): PaymentTrack =>
+  (fund === 'clalit' ? 'clalit' : fund === 'leumit' ? 'fund_commitment' : 'fund_deposit');
 /** מסלולים שעובדים עם התחייבויות */
 export const COMMITMENT_TRACKS: PaymentTrack[] = ['fund_deposit', 'fund_commitment'];
 

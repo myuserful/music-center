@@ -28,6 +28,7 @@ export function upfrontPrice(track: PaymentTrack, s: BillingSettings): number | 
     case 'private': return Number(s.price_private);
     case 'maccabi_full': return Number(s.price_maccabi_full);
     case 'maccabi_split': return Number(s.price_maccabi_upfront);
+    case 'clalit': return Number(s.price_clalit ?? 45);
     case 'fund_deposit': return Number(s.price_fund_deposit);
     // לאומית: לא משלמים, מביאים התחייבות על כל שיעור
     case 'fund_commitment': return 0;
@@ -45,6 +46,8 @@ export function chargesForLesson(
   if (upfront === null) return null;
   const kind: ChargeKind = track === 'fund_deposit' ? 'deposit' : track === 'fund_commitment' ? 'commitment' : 'lesson';
   const rows: { kind: ChargeKind; amount: number; due_date: string }[] = [{ kind, amount: upfront, due_date: date }];
+  // כללית: ההורים משלמים 45 ₪, ובנוסף צריך התחייבות על השיעור (הקופה משלמת את השאר)
+  if (track === 'clalit') rows.push({ kind: 'commitment', amount: 0, due_date: date });
   if (track === 'maccabi_split') {
     rows.push({ kind: 'maccabi_later', amount: Number(s.price_maccabi_later), due_date: addMonths(date, Number(s.maccabi_later_months)) });
   }
@@ -163,7 +166,7 @@ export function diffCharges(existing: Charge[], planned: NewCharge[], exact = fa
 export const SIBLING_CYCLE = 4;
 export const SIBLING_DEFAULT_AMOUNT = 25;
 /** בפיקדון הכסף חוזר להורים, ובשיעור ניסיון אין המשך: אין שם הנחה */
-export const SIBLING_TRACKS: string[] = ['private', 'maccabi_full', 'maccabi_split'];
+export const SIBLING_TRACKS: string[] = ['private', 'maccabi_full', 'maccabi_split', 'clalit'];
 
 const discountOrder = (a: Charge, b: Charge) =>
   a.lesson_date.localeCompare(b.lesson_date) || (a.teacher_id ?? 0) - (b.teacher_id ?? 0) || a.id - b.id;
@@ -314,7 +317,7 @@ export function remainingLessonDates(weekdays: number[], month: string, today: s
 
 /**
  * כמה לבקש מראש עד סוף החודש: השיעורים הקבועים שנשארו בחודש (ועוד לא חויבו) × המחיר מראש, פחות הזכות (או ועוד החוב).
- * רק בפרטי ובמכבי. בקופות האחרות משלמים פיקדון על כל שיעור (או מביאים התחייבות), לא מראש לחודש (null).
+ * רק בפרטי, במכבי ובכללית. בקופות האחרות משלמים פיקדון על כל שיעור (או מביאים התחייבות), לא מראש לחודש (null).
  * לא מתחשב בחגים וחופשות
  */
 export function monthRequest(

@@ -100,6 +100,20 @@ describe('trackBreakdown', () => {
   const tracks: Record<number, PaymentTrack> = { 1: 'private', 2: 'fund_deposit', 3: 'maccabi_split', 4: 'trial' };
   const trackOf = (id: number) => tracks[id];
 
+  it('כללית: 45 ₪ מההורים לחשבון, ו-90 ₪ מהקופה על כל שיעור שהתקיים בחודש', () => {
+    const c = [
+      charge({ id: 1, student_id: 5, track: 'clalit', amount: 45 }),
+      charge({ id: 2, student_id: 5, track: 'clalit', kind: 'commitment', amount: 0 }),
+      charge({ id: 3, student_id: 5, track: 'clalit', lesson_date: '2026-10-12', due_date: '2026-10-12', amount: 45 }),
+      charge({ id: 4, student_id: 5, track: 'clalit', lesson_date: '2026-10-12', due_date: '2026-10-12', kind: 'commitment', amount: 0 }),
+      charge({ id: 5, student_id: 5, track: 'clalit', lesson_date: '2026-09-28', due_date: '2026-09-28', kind: 'commitment', amount: 0 }),
+    ];
+    const r = trackBreakdown(c, [payment({ id: 1, student_id: 5, amount: 45 })], () => 'clalit', '2026-10-01', '2026-10-20', 90);
+    expect(r.clalit.income).toBe(45);
+    expect(r.clalit.debt).toBe(45);
+    expect([r.clalit.fundLessons, r.clalit.fund]).toEqual([2, 180]);
+  });
+
   it('splits the month income and refunds by track; skips bounced checks and other months', () => {
     const r = trackBreakdown([], [
       payment({ id: 1, student_id: 1, amount: 100 }),

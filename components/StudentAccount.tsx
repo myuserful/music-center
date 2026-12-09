@@ -71,7 +71,9 @@ export function StudentAccount({
   const request = monthRequest(weekdays, month, today, student.payment_track, settings, a.balance, charged, pair,
     siblingOn ? { amount: siblingAmount, done: siblingDone } : undefined);
   const perLesson = student.payment_track === 'fund_deposit';
-  const commitmentTrack = student.payment_track === 'fund_commitment';
+  // לאומית: רק התחייבות. כללית: 45 ₪ מההורים וגם התחייבות על כל שיעור
+  const commitmentTrack = student.payment_track === 'fund_commitment' || student.payment_track === 'clalit';
+  const fundName = student.payment_track === 'clalit' || student.health_fund === 'clalit' ? 'כללית' : 'לאומית';
   const suggested = request?.total || Math.max(0, -a.balance);
   const maccabi = student.payment_track === 'maccabi_split' || charges.some((c) => c.kind === 'maccabi_later');
   const receiptsOf = (paymentId: number) => receipts.filter((r) => r.payment_id === paymentId);
@@ -135,7 +137,7 @@ export function StudentAccount({
             <div className="stat-label">
               {a.commitments.length > 0 ? 'התחייבויות חסרות מההורים (שיעור אחד = התחייבות אחת)' : 'התחייבויות בעודף לשיעורים הבאים'}
               {` · ההורים הביאו ${a.commitmentsReceived}`}
-              {commitmentTrack && (student.commitment_notified_on ? ` · הודענו להורים ב-${dmy(student.commitment_notified_on)}` : ' · עוד לא הודענו להורים')}
+              {student.payment_track === 'fund_commitment' && (student.commitment_notified_on ? ` · הודענו להורים ב-${dmy(student.commitment_notified_on)}` : ' · עוד לא הודענו להורים')}
             </div>
           </div>
         )}
@@ -143,7 +145,7 @@ export function StudentAccount({
           <div className={`stat ${a.commitmentsToTransfer > 0 ? 'stat-pending' : 'stat-free'}`}>
             <div className="stat-num">{a.commitmentsToTransfer}</div>
             <div className="stat-label">
-              להעביר ללאומית עכשיו · היה צריך להעביר {a.commitmentsDue} (שיעורים שהתקיימו) · הועברו {a.commitmentsTransferred}
+              להעביר ל{fundName} עכשיו · היה צריך להעביר {a.commitmentsDue} (שיעורים שהתקיימו) · הועברו {a.commitmentsTransferred}
               {a.commitmentsOverTransferred > 0 && ` · הועברו ${a.commitmentsOverTransferred} יותר מדי`}
             </div>
           </div>
@@ -203,7 +205,8 @@ export function StudentAccount({
           <h3>התחייבויות</h3>
           <h4>1. מה ההורים הביאו</h4>
           <p className="muted">
-            בלאומית לא משלמים פיקדון: כל התחייבות מכסה שיעור אחד, מהשיעור הראשון והלאה. אפשר להכניס כמה ביחד,
+            {student.payment_track === 'clalit' ? `בכללית ההורים משלמים ${shekel(Number(settings.price_clalit ?? 45))} לשיעור, ובנוסף מביאים התחייבות על כל שיעור.` : 'בלאומית לא משלמים פיקדון.'}
+            {' '}כל התחייבות מכסה שיעור אחד, מהשיעור הראשון והלאה. אפשר להכניס כמה ביחד,
             והעודף מכסה אוטומטית את השיעורים הבאים.
             {a.commitments.length > 0 ? ` חסרות ${a.commitments.length}: ${a.commitments.map((c) => dmy(c.lesson_date)).join(', ')}.`
               : a.commitmentsSurplus > 0 ? ` יש ${a.commitmentsSurplus} בעודף לשיעורים הבאים.` : ''}
@@ -225,7 +228,7 @@ export function StudentAccount({
                     <strong>{fc.count} התחייבויות</strong> · {dmy(fc.received_on)}
                     {fc.ref && <span className="muted" dir="ltr"> · {fc.ref}</span>}
                     <div className="muted">
-                      הועברו ללאומית {fc.transferred ?? 0} מתוך {fc.count}
+                      הועברו ל{fundName} {fc.transferred ?? 0} מתוך {fc.count}
                       {fc.transferred_on && ` · ${dmy(fc.transferred_on)}`}
                     </div>
                   </div>
@@ -253,7 +256,7 @@ export function StudentAccount({
             </ul>
           )}
 
-          <h4>2. העברה ללאומית</h4>
+          <h4>2. העברה ל{fundName}</h4>
           <p className="muted">
             מעבירים לקופה רק על שיעורים שכבר התקיימו. ההורים הביאו {a.commitmentsReceived},
             היה צריך כבר להעביר {a.commitmentsDue}, הועברו {a.commitmentsTransferred}
@@ -265,7 +268,7 @@ export function StudentAccount({
               <input type="hidden" name="student_id" value={student.id} />
               <input type="hidden" name="back" value={here} />
               <label>כמה הועברו<input name="count" type="number" min="1" step="1" defaultValue={Math.max(1, a.commitmentsToTransfer)} required style={{ width: 70 }} /></label>
-              <button className="btn btn-xs btn-primary">+ העברנו ללאומית</button>
+              <button className="btn btn-xs btn-primary">+ העברנו ל{fundName}</button>
             </form>
           )}
         </div>

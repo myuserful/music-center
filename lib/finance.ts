@@ -114,14 +114,15 @@ export function byCategory(entries: Entry[], kind: TxKind) {
   return [...m].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
 }
 
-export type TrackGroup = 'deposit' | 'private' | 'maccabi' | 'other';
+export type TrackGroup = 'deposit' | 'private' | 'maccabi' | 'clalit' | 'other';
 
-/** קבוצת המסלול בדוח: פיקדון, פרטי, מכבי. שיעור ניסיון או מסלול לא ידוע = אחר */
+/** קבוצת המסלול בדוח: פיקדון, פרטי, מכבי, כללית. שיעור ניסיון או מסלול לא ידוע = אחר */
 export function trackGroup(track: PaymentTrack | undefined): TrackGroup {
   switch (track) {
     case 'fund_deposit':
     case 'fund_commitment': return 'deposit';
     case 'private': return 'private';
+    case 'clalit': return 'clalit';
     case 'maccabi_full':
     case 'maccabi_split': return 'maccabi';
     default: return 'other';
@@ -135,9 +136,11 @@ export function trackGroup(track: PaymentTrack | undefined): TrackGroup {
  */
 export function trackBreakdown(
   charges: Charge[], payments: Payment[], trackOf: (studentId: number) => PaymentTrack | undefined, month: string, today: string,
+  /** כללית: כמה הקופה משלמת על כל שיעור (מעבר למה שההורים משלמים) */
+  clalitFund = 90,
 ) {
-  const blank = () => ({ income: 0, refunds: 0, debt: 0, debtors: 0, maccabiOverdue: 0, maccabiUpcoming: 0 });
-  const out: Record<TrackGroup, ReturnType<typeof blank>> = { deposit: blank(), private: blank(), maccabi: blank(), other: blank() };
+  const blank = () => ({ income: 0, refunds: 0, debt: 0, debtors: 0, maccabiOverdue: 0, maccabiUpcoming: 0, fundLessons: 0, fund: 0 });
+  const out: Record<TrackGroup, ReturnType<typeof blank>> = { deposit: blank(), private: blank(), maccabi: blank(), clalit: blank(), other: blank() };
 
   for (const p of payments) {
     if (p.check_status === 'bounced' || !inMonth(p.paid_on, month)) continue;
@@ -154,6 +157,10 @@ export function trackBreakdown(
     charges: past ? charges.filter((c) => c.lesson_date <= asOf) : charges,
     payments: past ? payments.filter((p) => p.paid_on <= asOf) : payments,
   };
+  // כללית: על כל שיעור שהתקיים בחודש הקופה משלמת (לפי שורת ההתחייבות של השיעור)
+  out.clalit.fundLessons = charges.filter((c) => c.kind === 'commitment' && c.track === 'clalit' && inMonth(c.lesson_date, month) && c.lesson_date <= asOf).length;
+  out.clalit.fund = out.clalit.fundLessons * clalitFund;
+
   const ids = new Set([...known.charges, ...known.payments].map((r) => r.student_id));
   for (const id of ids) {
     const a = account(known.charges.filter((c) => c.student_id === id), known.payments.filter((p) => p.student_id === id), asOf);

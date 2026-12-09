@@ -27,10 +27,12 @@ export async function saveBillingSettings(fd: FormData) {
     price_fund_deposit: num(fd, 'price_fund_deposit'),
     maccabi_later_months: num(fd, 'maccabi_later_months'),
     price_trial: num(fd, 'price_trial'),
+    price_clalit: num(fd, 'price_clalit'),
+    price_clalit_fund: num(fd, 'price_clalit_fund'),
   };
   if (Object.values(row).some((v) => v === null || v < 0)) fail(HOME, 'יש למלא את כל המחירים');
   const { error } = await db.from('billing_settings').update(row).eq('id', 1);
-  if (error) fail(HOME, error.code === 'PGRST204' ? 'צריך להריץ את 0045_trial_lesson.sql ב-Supabase' : dbMessage(error));
+  if (error) fail(HOME, error.code === 'PGRST204' ? 'צריך להריץ את 0070_clalit_track.sql ב-Supabase' : dbMessage(error));
   done(HOME, 'המחירון נשמר. שיעורים שכבר חויבו נשארים במחיר הקודם');
 }
 
@@ -418,7 +420,7 @@ export async function stopAfterTrial(fd: FormData) {
   const back = backTo(fd, `/students/${studentId}#account`);
 
   const { error } = await db.from('students').update({ payment_track: 'trial', status: 'inactive' }).eq('id', studentId);
-  if (error) fail(back, error.code === '23514' ? 'צריך להריץ את 0045_trial_lesson.sql ב-Supabase' : dbMessage(error));
+  if (error) fail(back, error.code === '23514' ? 'צריך להריץ את 0070_clalit_track.sql ב-Supabase' : dbMessage(error));
 
   // החיובים של השיעורים (חוץ מידניים ומפיקדון שכבר הביאו עליו התחייבות) נמחקים ונוצרים מחדש במחיר שיעור ניסיון
   const { data: old, error: ce } = await db.from('lesson_charges').select('id, lesson_date')

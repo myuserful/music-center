@@ -13,7 +13,7 @@ import { loadAll, loadBilling, loadReceipts } from '@/lib/data';
 import { autoLockOverdue } from '@/lib/dayLock';
 import { createClient } from '@/lib/supabase/server';
 import { sumitConfigured } from '@/lib/sumit';
-import { fullName, type Charge, type DayClosure, type DayLesson, type FundCommitment, type Payment } from '@/lib/types';
+import { fullName, type Charge, type DayClosure, type DayLesson, type FundCommitment, type Payment, type Student } from '@/lib/types';
 
 export default async function PaymentsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -74,12 +74,13 @@ export default async function PaymentsPage({ searchParams }: { searchParams: SP 
   const toReturn = accounts.filter((x) => x.a.balance > 0 && x.student!.payment_track === 'fund_deposit');
   // לאומית: התחייבות על כל שיעור בלי פיקדון. להתקשר להודיע, להחזיר פיקדון למי ששילם, ולקבל התחייבויות
   const accountOf = new Map(accounts.map((x) => [x.id, x.a]));
-  const leumit = all.students
-    .filter((st) => st.payment_track === 'fund_commitment')
+  const commitmentRows = (track: 'fund_commitment' | 'clalit') => all.students
+    .filter((st) => st.payment_track === track)
     .map((st) => {
       const a = accountOf.get(st.id);
       return {
-        student: st, refund: Math.max(0, a?.balance ?? 0), missing: a?.commitments.length ?? 0, phone: all.primaryContact(st.id)?.phone ?? '',
+        // להחזיר: רק בלאומית (פיקדון ששילמו לפני המעבר). בכללית זכות = תשלום מראש לשיעורים הבאים
+        student: st, refund: track === 'fund_commitment' ? Math.max(0, a?.balance ?? 0) : 0, missing: a?.commitments.length ?? 0, phone: all.primaryContact(st.id)?.phone ?? '',
         received: a?.commitmentsReceived ?? 0, due: a?.commitmentsDue ?? 0, transferred: a?.commitmentsTransferred ?? 0,
         toTransfer: a?.commitmentsToTransfer ?? 0, over: a?.commitmentsOverTransferred ?? 0,
       };
@@ -87,9 +88,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: SP 
     .filter((x) => x.student.status === 'active' || x.refund > 0 || x.missing > 0 || x.toTransfer > 0)
     .sort((x, y) => Number(!!x.student.commitment_notified_on) - Number(!!y.student.commitment_notified_on)
       || y.refund - x.refund || y.missing - x.missing);
-  // לאומית: מה להעביר לקופה (רק על שיעורים שכבר התקיימו ויש עליהם התחייבות)
-  const leumitTransfer = leumit.filter((x) => x.toTransfer > 0 || x.over > 0).sort((x, y) => y.toTransfer - x.toTransfer);
-  const leumitSum = (k: 'received' | 'due' | 'transferred' | 'toTransfer' | 'missing') => leumit.reduce((n, x) => n + x[k], 0);
+  const leumit = commitmentRows('fund_commitment');
+  // כללית: 45 ₪ מההורים, ובנוסף התחייבות על כל שיעור שמעבירים לקופה
+  const clalit = commitmentRows('clalit');
   const standingDue = debtors.filter((x) => x.student!.standing_order);
   const pendingChecks = billing.payments.filter((p) => p.check_status === 'pending')
     .sort((a, b) => (a.check_date ?? '').localeCompare(b.check_date ?? ''));
@@ -223,65 +224,16 @@ export default async function PaymentsPage({ searchParams }: { searchParams: SP 
         </section>
 
         {leumit.length > 0 && (
-          <section className="card">
-            <h2>לאומית: התחייבות על כל שיעור, בלי פיקדון</h2>
-            <p className="muted">
-              מתקשרים להורים להודיע. מי ששילם פיקדון מקבל אותו בחזרה (כפתור &quot;החזר&quot; בכרטיס), ועל כל שיעור שהתקיים צריך להביא התחייבות.
-              {' '}הודענו: {leumit.filter((x) => x.student.commitment_notified_on).length} מתוך {leumit.length}
-              {' '}· להחזיר: {shekel(leumit.reduce((n, x) => n + x.refund, 0))}
-            </p>
-            <div className="grid grid-4" style={{ marginBottom: 12 }}>
-              <div className="stat"><div className="stat-num">{leumitSum('received')}</div><div className="stat-label">ההורים הביאו</div></div>
-              <div className={`stat ${leumitSum('missing') ? 'stat-pending' : 'stat-free'}`}><div className="stat-num">{leumitSum('missing')}</div><div className="stat-label">חסרות מההורים</div></div>
-              <div className="stat"><div className="stat-num">{leumitSum('due')}</div><div className="stat-label">היה צריך כבר להעביר (שיעורים שהתקיימו) · הועברו {leumitSum('transferred')}</div></div>
-              <div className={`stat ${leumitSum('toTransfer') ? 'stat-pending' : 'stat-free'}`}><div className="stat-num">{leumitSum('toTransfer')}</div><div className="stat-label">להעביר ללאומית עכשיו</div></div>
-            </div>
-            <h3>1. מההורים</h3>
-            <ul className="list">
-              {leumit.map(({ student: st, refund, missing, phone, received }) => (
-                <li key={st.id}>
-                  <div>
-                    <Link href={`/students/${st.id}#account`}>{fullName(st)}</Link>
-                    <div className="muted">
-                      {phone && <a href={`tel:${phone}`} dir="ltr">{phone}</a>}
-                      {phone && ' · '}
-                      {missing ? `${missing} התחייבויות חסרות` : 'אין התחייבויות חסרות'}
-                      {received > 0 && ` · הביאו ${received}`}
-                      {refund > 0 && ` · להחזיר ${shekel(refund)}`}
-                    </div>
-                  </div>
-                  <form action={setCommitmentNotified}>
-                    <input type="hidden" name="student_id" value={st.id} />
-                    <input type="hidden" name="back" value={back} />
-                    {st.commitment_notified_on ? (
-                      <>
-                        <input type="hidden" name="on" value="0" />
-                        <button className="btn btn-xs btn-ghost" title="ביטול הסימון">✓ הודענו {dmy(st.commitment_notified_on)}</button>
-                      </>
-                    ) : <button className="btn btn-xs btn-primary">התקשרנו והודענו</button>}
-                  </form>
-                </li>
-              ))}
-            </ul>
-            <h3>2. להעביר ללאומית</h3>
-            <p className="muted">רק על שיעורים שכבר התקיימו. רושמים את ההעברה בכרטיס התלמיד/ה (&quot;העברנו ללאומית&quot;)</p>
-            {leumitTransfer.length === 0 ? <Empty>אין מה להעביר כרגע</Empty> : (
-              <ul className="list">
-                {leumitTransfer.map(({ student: st, received, due, transferred, toTransfer, over }) => (
-                  <li key={st.id}>
-                    <div>
-                      <Link href={`/students/${st.id}#account`}>{fullName(st)}</Link>
-                      <div className="muted">
-                        הביאו {received} · היה צריך להעביר {due} · הועברו {transferred}
-                        {over > 0 && ` · הועברו ${over} יותר מדי`}
-                      </div>
-                    </div>
-                    {toTransfer > 0 && <strong>להעביר {toTransfer}</strong>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <FundCommitments
+            title="לאומית: התחייבות על כל שיעור, בלי פיקדון" fund="לאומית" rows={leumit} back={back} notify
+            note="מתקשרים להורים להודיע. מי ששילם פיקדון מקבל אותו בחזרה (כפתור &quot;החזר&quot; בכרטיס), ועל כל שיעור שהתקיים צריך להביא התחייבות."
+          />
+        )}
+        {clalit.length > 0 && (
+          <FundCommitments
+            title="כללית: 45 ₪ מההורים + התחייבות על כל שיעור" fund="כללית" rows={clalit} back={back}
+            note="ההורים משלמים על כל שיעור (מופיע בחובות הרגילים), ובנוסף צריך להביא התחייבות על כל שיעור שהתקיים ולהעביר אותה לכללית."
+          />
         )}
 
         <section className="card">
@@ -448,7 +400,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: SP 
             <label>מכבי: חלק מראש<input name="price_maccabi_upfront" type="number" min="0" step="any" defaultValue={s.price_maccabi_upfront} required /></label>
             <label>מכבי: זיכוי מכבי (אחר כך)<input name="price_maccabi_later" type="number" min="0" step="any" defaultValue={s.price_maccabi_later} required /></label>
             <label>מכבי: חודשים להשלמת הזיכוי<input name="maccabi_later_months" type="number" min="1" max="12" defaultValue={s.maccabi_later_months} required /></label>
-            <label>כללית / מאוחדת / לאומית: פיקדון<input name="price_fund_deposit" type="number" min="0" step="any" defaultValue={s.price_fund_deposit} required /></label>
+            <label>כללית: ההורים משלמים<input name="price_clalit" type="number" min="0" step="any" defaultValue={s.price_clalit ?? 45} required /></label>
+            <label>כללית: הקופה משלמת (על כל התחייבות)<input name="price_clalit_fund" type="number" min="0" step="any" defaultValue={s.price_clalit_fund ?? 90} required /></label>
+            <label>מאוחדת: פיקדון<input name="price_fund_deposit" type="number" min="0" step="any" defaultValue={s.price_fund_deposit} required /></label>
             <label>שיעור ניסיון (לא ממשיכים)<input name="price_trial" type="number" min="0" step="any" defaultValue={s.price_trial ?? 75} required /></label>
           </div>
           <p className="muted">שינוי מחיר חל על שיעורים שייסגרו מעכשיו. שיעורים שכבר חויבו נשארים במחיר שלהם.</p>
@@ -459,3 +413,78 @@ export default async function PaymentsPage({ searchParams }: { searchParams: SP 
   );
 }
 
+
+type CommitmentRow = {
+  student: Student; refund: number; missing: number; phone: string;
+  received: number; due: number; transferred: number; toTransfer: number; over: number;
+};
+
+/** קופה שעובדת עם התחייבות על כל שיעור (לאומית, כללית): מה חסר מההורים, ומה להעביר לקופה */
+function FundCommitments({ title, note, fund, rows, back, notify = false }: {
+  title: string; note: string; fund: string; rows: CommitmentRow[]; back: string; notify?: boolean;
+}) {
+  // מה להעביר לקופה (רק על שיעורים שכבר התקיימו ויש עליהם התחייבות)
+  const transfer = rows.filter((x) => x.toTransfer > 0 || x.over > 0).sort((x, y) => y.toTransfer - x.toTransfer);
+  const sum = (k: 'received' | 'due' | 'transferred' | 'toTransfer' | 'missing') => rows.reduce((n, x) => n + x[k], 0);
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      <p className="muted">
+        {note}
+        {notify && <>{' '}הודענו: {rows.filter((x) => x.student.commitment_notified_on).length} מתוך {rows.length}</>}
+        {rows.some((x) => x.refund > 0) && <>{' '}· להחזיר: {shekel(rows.reduce((n, x) => n + x.refund, 0))}</>}
+      </p>
+      <div className="grid grid-4" style={{ marginBottom: 12 }}>
+        <div className="stat"><div className="stat-num">{sum('received')}</div><div className="stat-label">ההורים הביאו</div></div>
+        <div className={`stat ${sum('missing') ? 'stat-pending' : 'stat-free'}`}><div className="stat-num">{sum('missing')}</div><div className="stat-label">חסרות מההורים</div></div>
+        <div className="stat"><div className="stat-num">{sum('due')}</div><div className="stat-label">היה צריך כבר להעביר (שיעורים שהתקיימו) · הועברו {sum('transferred')}</div></div>
+        <div className={`stat ${sum('toTransfer') ? 'stat-pending' : 'stat-free'}`}><div className="stat-num">{sum('toTransfer')}</div><div className="stat-label">להעביר ל{fund} עכשיו</div></div>
+      </div>
+      <h3>1. מההורים</h3>
+      <ul className="list">
+        {rows.map(({ student: st, refund, missing, phone, received }) => (
+          <li key={st.id}>
+            <div>
+              <Link href={`/students/${st.id}#account`}>{fullName(st)}</Link>
+              <div className="muted">
+                {phone && <a href={`tel:${phone}`} dir="ltr">{phone}</a>}
+                {phone && ' · '}
+                {missing ? `${missing} התחייבויות חסרות` : 'אין התחייבויות חסרות'}
+                {received > 0 && ` · הביאו ${received}`}
+                {refund > 0 && ` · להחזיר ${shekel(refund)}`}
+              </div>
+            </div>
+            {notify && <form action={setCommitmentNotified}>
+              <input type="hidden" name="student_id" value={st.id} />
+              <input type="hidden" name="back" value={back} />
+              {st.commitment_notified_on ? (
+                <>
+                  <input type="hidden" name="on" value="0" />
+                  <button className="btn btn-xs btn-ghost" title="ביטול הסימון">✓ הודענו {dmy(st.commitment_notified_on)}</button>
+                </>
+              ) : <button className="btn btn-xs btn-primary">התקשרנו והודענו</button>}
+            </form>}
+          </li>
+        ))}
+      </ul>
+      <h3>2. להעביר ל{fund}</h3>
+      <p className="muted">רק על שיעורים שכבר התקיימו. רושמים את ההעברה בכרטיס התלמיד/ה (&quot;העברנו ל{fund}&quot;)</p>
+      {transfer.length === 0 ? <Empty>אין מה להעביר כרגע</Empty> : (
+        <ul className="list">
+          {transfer.map(({ student: st, received, due, transferred, toTransfer, over }) => (
+            <li key={st.id}>
+              <div>
+                <Link href={`/students/${st.id}#account`}>{fullName(st)}</Link>
+                <div className="muted">
+                  הביאו {received} · היה צריך להעביר {due} · הועברו {transferred}
+                  {over > 0 && ` · הועברו ${over} יותר מדי`}
+                </div>
+              </div>
+              {toTransfer > 0 && <strong>להעביר {toTransfer}</strong>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

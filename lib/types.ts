@@ -119,6 +119,10 @@ export type BillingSettings = {
   price_fund_deposit: number; maccabi_later_months: number;
   /** שיעור ניסיון: מי שהיה/תה בשיעור ולא ממשיך/ה */
   price_trial: number;
+  /** כללית: ההורים משלמים לשיעור (אחרי 0070) */
+  price_clalit: number;
+  /** כללית: כמה הקופה משלמת לשיעור, על כל התחייבות (אחרי 0070) */
+  price_clalit_fund: number;
 };
 /** שורת חיוב. teacher_id + lesson_date = השיעור (בחיוב ידני teacher_id ריק) */
 export type Charge = {

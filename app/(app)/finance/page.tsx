@@ -46,8 +46,11 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
   const sum = totals(monthEntries);
   const yearSum = totals(entries.filter((e) => e.date.startsWith(`${y}-`) && e.date <= lastDay));
 
-  const tracks = trackBreakdown(billing.charges, billing.payments, (id) => students.get(id)?.payment_track, month, today);
-  const otherIncome = sum.income - tracks.deposit.income - tracks.private.income - tracks.maccabi.income;
+  const tracks = trackBreakdown(billing.charges, billing.payments, (id) => students.get(id)?.payment_track, month, today,
+    Number(billing.settings.price_clalit_fund ?? 90));
+  const otherIncome = sum.income - tracks.deposit.income - tracks.private.income - tracks.maccabi.income - tracks.clalit.income;
+  /** כללית: מה הקופה צריכה לשלם על השיעורים שהתקיימו בחודש */
+  const clalitFund = tracks.clalit.fund;
   const totalDebt = Object.values(tracks).reduce((n, t) => n + t.debt, 0);
   const debtLabel = lastDay < today ? 'חייבים בסוף החודש' : 'חייבים כרגע';
   const maccabiUpcoming = Object.values(tracks).reduce((n, t) => n + t.maccabiUpcoming, 0);
@@ -60,7 +63,7 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
   // הרווח של החודש: אחרי כל שכר החודש, גם מה שעוד לא שולם
   const operating = sum.operating - pay.left.remaining;
   // אחרי כל ההכנסות, גם חייבים וזיכויי מכבי עתידיים, וכל ההוצאות, גם שכר שעוד לא שולם
-  const forecast = operating + totalDebt + maccabiUpcoming;
+  const forecast = operating + totalDebt + maccabiUpcoming + clalitFund;
 
   const canCopy = transactions.some((t) => t.recurring && inMonth(t.occurred_on, prevMonth));
 
@@ -90,6 +93,7 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
         <TrackCard title="פיקדון" t={tracks.deposit} debtLabel={debtLabel} />
         <TrackCard title="פרטי" t={tracks.private} debtLabel={debtLabel} />
         <TrackCard title="מכבי" t={tracks.maccabi} debtLabel={debtLabel} />
+        <TrackCard title="כללית" t={tracks.clalit} debtLabel={debtLabel} fundPrice={Number(billing.settings.price_clalit_fund ?? 90)} />
         <section className="card fin-track fin-track-total">
           <h2>סך הכל</h2>
           <div className="fin-track-row"><span>הכנסות</span><strong className="fin-track-in">{shekel(sum.income)}</strong></div>
@@ -110,9 +114,10 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
           <div className="fin-track-row"><span>{debtLabel}</span><strong>{shekel(totalDebt)}</strong></div>
           {tracks.other.debt > 0 && <div className="muted">כולל {shekel(tracks.other.debt)} מניסיון ומסלול לא ידוע</div>}
           <div className="fin-track-row"><span>עתידי ממכבי</span><strong>{shekel(maccabiUpcoming)}</strong></div>
+          {clalitFund > 0 && <div className="fin-track-row"><span>מכללית (על השיעורים שהתקיימו)</span><strong>{shekel(clalitFund)}</strong></div>}
           <div className="fin-track-row fin-track-net">
             <span>סה&quot;כ הכנסות כולל חייבים ועתידי</span>
-            <strong className="fin-track-in">{shekel(sum.income - sum.refunds + totalDebt + maccabiUpcoming)}</strong>
+            <strong className="fin-track-in">{shekel(sum.income - sum.refunds + totalDebt + maccabiUpcoming + clalitFund)}</strong>
           </div>
           <div className="fin-track-row fin-track-net">
             <span>{forecast < 0 ? 'הפסד צפוי' : 'רווח צפוי'} אחרי כל ההכנסות וההוצאות</span>
@@ -278,7 +283,11 @@ function YearTableCard({ t, y, month }: { t: ReturnType<typeof yearTable>; y: nu
   );
 }
 
-function TrackCard({ title, t, debtLabel }: { title: string; t: ReturnType<typeof trackBreakdown>['private']; debtLabel: string }) {
+function TrackCard({ title, t, debtLabel, fundPrice }: {
+  title: string; t: ReturnType<typeof trackBreakdown>['private']; debtLabel: string;
+  /** כללית: כמה הקופה משלמת לשיעור. מציג שורה של מה שהקופה צריכה לשלם */
+  fundPrice?: number;
+}) {
   return (
     <section className="card fin-track">
       <h2>{title}</h2>
@@ -290,9 +299,15 @@ function TrackCard({ title, t, debtLabel }: { title: string; t: ReturnType<typeo
       </div>
       {t.maccabiOverdue > 0 && <div className="muted">מתוכם {shekel(t.maccabiOverdue)} זיכוי מכבי באיחור</div>}
       {t.maccabiUpcoming > 0 && <div className="fin-track-row"><span>עתידי ממכבי</span><strong>{shekel(t.maccabiUpcoming)}</strong></div>}
+      {fundPrice !== undefined && (
+        <div className="fin-track-row">
+          <span>מהקופה ({t.fundLessons} שיעורים × {shekel(fundPrice)})</span>
+          <strong className="fin-track-in">{shekel(t.fund)}</strong>
+        </div>
+      )}
       <div className="fin-track-row fin-track-net">
-        <span>סה&quot;כ כולל חייבים{t.maccabiUpcoming > 0 && ' ועתידי'}</span>
-        <strong>{shekel(t.income - t.refunds + t.debt + t.maccabiUpcoming)}</strong>
+        <span>סה&quot;כ כולל חייבים{t.maccabiUpcoming > 0 && ' ועתידי'}{t.fund > 0 && ' והקופה'}</span>
+        <strong>{shekel(t.income - t.refunds + t.debt + t.maccabiUpcoming + t.fund)}</strong>
       </div>
     </section>
   );
