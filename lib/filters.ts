@@ -1,4 +1,4 @@
-import type { Gender, Interest, StudentStatus, TeacherGender } from './constants';
+import type { Gender, HealthFund, Interest, StudentStatus, TeacherGender } from './constants';
 import type { All } from './data';
 import { fullName } from './types';
 
@@ -13,6 +13,8 @@ export function studentFilters(sp: Params) {
     qDigits: q.replace(/\D/g, ''),
     branch: Number(one(sp.branch)) || null,
     gender: one(sp.gender) as Gender | '',
+    // קופת חולים. "none" = לא הוגדרה קופה
+    fund: one(sp.fund) as HealthFund | 'none' | '',
     // ברירת מחדל: כולם חוץ מלא פעילים (פעילים, מתלבטים וממתינים). "all" = כולם
     status: one(sp.status) as StudentStatus | 'all' | '',
     review: one(sp.review) === '1',
@@ -22,7 +24,7 @@ export function studentFilters(sp: Params) {
 }
 
 export function filterStudents(all: All, f: ReturnType<typeof studentFilters>) {
-  const { q, qDigits, branch, gender, status, review, wait } = f;
+  const { q, qDigits, branch, gender, fund, status, review, wait } = f;
   const waitWords = wait.split(/\s+/).filter(Boolean);
   return all.students.filter((s) =>
     // חיפוש לפי "ממתין/ה ל..." מציג רק את רשימת ההמתנה (אלא אם נבחר סטטוס אחר)
@@ -31,6 +33,7 @@ export function filterStudents(all: All, f: ReturnType<typeof studentFilters>) {
     (!review || s.needs_review) &&
     (!branch || s.branch_id === branch) &&
     (!gender || s.gender === gender) &&
+    (!fund || (fund === 'none' ? !s.health_fund : s.health_fund === fund)) &&
     (!q || fullName(s).includes(q) || s.id_number.includes(q) || all.contacts.some((c) => c.student_id === s.id && ((qDigits !== '' && c.phone.replace(/\D/g, '').includes(qDigits)) || c.name.includes(q)))),
   );
 }

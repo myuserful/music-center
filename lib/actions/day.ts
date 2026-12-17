@@ -5,7 +5,7 @@ import { PAYMENT_TRACKS, type PaymentTrack } from '../constants';
 import {
   choirSlots, dayLabel, dayRows, hoursLabel, israelToday, moveRow, parseRows, unknownTrackStudents, validDate, weekdayOf, type DayRow,
 } from '../day';
-import { isLocked, lockDays, LOCK_MISSING, MissingTracks, rebillDay } from '../dayLock';
+import { isLocked, lockDays, LOCK_MISSING, MissingTracks, rebillDay, rebillTeacherDay } from '../dayLock';
 import { hasChoirDays, loadAll } from '../data';
 import { createClient } from '../supabase/server';
 import { fullName, type DayClosure, type DayLesson } from '../types';
@@ -166,6 +166,52 @@ export async function moveStudent(fd: FormData) {
   const time = toRows.find((r) => r.student_id === studentId)?.start_time;
   done(to, `${fullName(all.maps.student.get(studentId!)) || 'התלמיד/ה'} הועבר/ה ל${dayLabel(toDate)}${time ? ` בשעה ${time}` : ''}`
     + `${toTeacher !== teacherId ? ` אצל ${fullName(target)}` : ''} (חד-פעמי)`);
+}
+
+const CHOIR_ATTENDANCES = ['present', 'absent', 'cancelled'] as const;
+
+/**
+ * השלמת מפגש מקהלה שעבר, בלי לפתוח את היום: נשמרות רק השורות של המקהלה בתאריך הזה (גם ביום נעול),
+ * והתלמידות מחויבות (רק מי שהגיעה). remove=1: המפגש לא התקיים, השורות והחיובים שלו נמחקים
+ */
+export async function saveChoirSession(fd: FormData) {
+  const choirId = num(fd, 'choir_id');
+  const date = str(fd, 'date');
+  if (!choirId) fail('/choirs', 'מקהלה לא תקינה');
+  const back = `/choirs/${choirId}`;
+  if (!validDate(date)) fail(back, 'יש לבחור תאריך');
+  const to = `${back}?session=${date}#sessions`;
+  if (date >= israelToday()) fail(to, 'מפגש של היום (או של יום שעוד לא הגיע) מסמנים בסגירת יום');
+  const remove = str(fd, 'remove') === '1';
+  const rows = remove ? [] : fd.getAll('student').map((v) => Number(v)).filter((id) => Number.isInteger(id) && id > 0)
+    .map((id) => ({ student_id: id, attendance: oneOf(str(fd, `att_${id}`), [...CHOIR_ATTENDANCES]) ?? 'present' }));
+  if (!remove && !rows.length) fail(to, 'אין תלמידות במפגש');
+
+  const db = await createClient();
+  const { data: choir } = await db.from('choirs').select('teacher_id').eq('id', choirId!).single();
+  if (!choir) fail(back, 'המקהלה לא נמצאה');
+  const teacherId = choir!.teacher_id as number;
+  // יום שעוד פתוח אצל המורה: שמירה בסגירת יום הייתה מוחקת את המפגש, אז מסמנים שם
+  const [locked, closure] = await Promise.all([
+    isLocked(db, date),
+    db.from('day_closures').select('teacher_id').eq('teacher_id', teacherId).eq('lesson_date', date).maybeSingle(),
+  ]);
+  if (!locked && !closure.data) {
+    fail(to, `${dayLabel(date)} עוד לא נסגר בסגירת יום. אפשר לסמן את המקהלה שם, או לחכות שייסגר (אוטומטית אחרי 24 שעות)`);
+  }
+
+  const { error } = await db.rpc('save_choir_session', { p_choir: choirId, p_date: date, p_rows: rows });
+  if (error) fail(to, error.code === 'PGRST202' ? 'צריך להריץ את 0070_choir_past_sessions.sql ב-Supabase' : dbMessage(error));
+  let unbilled: number;
+  try {
+    unbilled = await rebillTeacherDay(db, date, teacherId);
+  } catch (e) {
+    fail(to, `המפגש נשמר, אבל החיובים לא עודכנו: ${(e as Error).message}`);
+  }
+  if (remove) done(to, `המפגש של ${dayLabel(date)} הוסר, והחיובים שלו נמחקו`);
+  const present = rows.filter((r) => r.attendance === 'present').length;
+  done(to, `המפגש של ${dayLabel(date)} נשמר: ${present} הגיעו וחויבו, ${rows.length - present} לא חויבו`
+    + `${unbilled! ? `. ${unbilled!} לא חויבו כי אין להן מסלול תשלום` : ''}`);
 }
 
 /** תוספת זמן למורה כבר בסגירת היום (למשל עוד 10 דקות, או חצי שעה) */

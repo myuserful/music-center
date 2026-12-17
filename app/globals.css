@@ -921,6 +921,16 @@ a.link-chip:hover { text-decoration: underline; }
 .day-summary h2 { margin-top: 0; }
 .day-summary .dash-tiles { margin: 12px 0 6px; }
 
+/* שליחת מערכת למורים */
+.day-send-note { background: var(--brand-soft); color: var(--brand-dark); }
+.send-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.send-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.send-list li:first-child { border-top: 0; }
+.send-preview { flex: 1 0 100%; font-size: 0.9rem; }
+.send-preview summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.send-mail { margin-top: 8px; padding: 14px 16px; max-width: 620px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; overflow-x: auto; }
+.send-failed { margin: 4px 0 0; padding-inline-start: 18px; font-weight: 400; }
+
 @media print {
   @page { size: A4; margin: 12mm; }
   body { background: #fff; }
@@ -1062,3 +1072,10 @@ a.link-chip:hover { text-decoration: underline; }
 .chat-urgent-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
 .chat-urgent-toggle.on { color: var(--danger); font-weight: 700; }
 @media (max-width: 860px) { .chat { bottom: 12px; left: 12px; } }
+
+/* מקהלה: מפגשים שעברו */
+.choir-sessions { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.choir-sessions li { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+.choir-sessions a.on { font-weight: 700; text-decoration: underline; }
+.choir-session-form { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.att-radio { display: flex; flex-wrap: wrap; gap: 6px 14px; }

@@ -97,6 +97,20 @@ export async function rebillDay(db: DB, date: string): Promise<number> {
   return billed.unbilled;
 }
 
+/**
+ * חיוב מחדש של יום של מורה אחד/ת (למשל אחרי השלמת מפגש מקהלה שעבר), ואם היום נעול - עדכון תמונת המצב.
+ * מחזיר כמה שיעורים לא חויבו (מסלול לא ידוע)
+ */
+export async function rebillTeacherDay(db: DB, date: string, teacherId: number): Promise<number> {
+  const billed = await billClosedDays(db, { from: date, to: date, teacherId });
+  const lock = await db.from('day_locks').select('lesson_date').eq('lesson_date', date).maybeSingle();
+  if (lock.data) {
+    const all = await billClosedDays(db, { from: date, to: date });
+    check(await db.from('day_locks').update({ stats: await snapshot(db, date, all.unbilled) }).eq('lesson_date', date));
+  }
+  return billed.unbilled;
+}
+
 /** מחזיר true אם הבדיקה הושלמה (ואפשר לא לבדוק שוב היום), false אם משהו נכשל */
 async function lockOverdueDays(db: DB): Promise<boolean> {
   try {

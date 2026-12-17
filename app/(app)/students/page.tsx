@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Empty, Flash, PageHead, StatusBadge, type SP } from '@/components/ui';
 import {
-  DAYS, DEFAULT_LANGUAGE, GENDER_LABELS, HEALTH_FUND_LABELS, STUDENT_STATUS_LABELS, STUDENT_STATUSES, type Gender, type StudentStatus,
+  DAYS, DEFAULT_LANGUAGE, GENDER_LABELS, HEALTH_FUND_LABELS, STUDENT_STATUS_LABELS, STUDENT_STATUSES, type Gender, type HealthFund, type StudentStatus,
 } from '@/lib/constants';
 import { loadAll } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
@@ -12,7 +12,7 @@ import { fullName, lessonWhen } from '@/lib/types';
 export default async function StudentsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const f = studentFilters(sp);
-  const { q, branch, gender, status, review, wait } = f;
+  const { q, branch, gender, fund, status, review, wait } = f;
   const db = await createClient();
   const all = await loadAll(db);
   const { maps } = all;
@@ -44,6 +44,14 @@ export default async function StudentsPage({ searchParams }: { searchParams: SP 
           <select name="gender" defaultValue={gender}>
             <option value="">הכל</option>
             {(Object.keys(GENDER_LABELS) as Gender[]).map((g) => <option key={g} value={g}>{GENDER_LABELS[g]}</option>)}
+          </select>
+        </label>
+        <label>
+          קופת חולים
+          <select name="fund" defaultValue={fund}>
+            <option value="">הכל</option>
+            {(Object.keys(HEALTH_FUND_LABELS) as HealthFund[]).map((h) => <option key={h} value={h}>{HEALTH_FUND_LABELS[h]}</option>)}
+            <option value="none">לא הוגדרה קופה</option>
           </select>
         </label>
         <label>

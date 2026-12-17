@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "cross-env NODE_OPTIONS=--use-system-ca next dev --turbopack",
+    "dev": "cross-env NODE_OPTIONS=--use-system-ca NODE_EXTRA_CA_CERTS=netfree-all-ca.pem next dev --turbopack",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",

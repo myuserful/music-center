@@ -98,6 +98,11 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
             הדפסת כל היום (PDF)
           </a>
         )}
+        {!day.missingTables && (
+          <Link className="btn" href={date > today ? `/daily/send?date=${date}` : '/daily/send'}>
+            {date > today ? 'שליחת היום הזה למורים ✉' : 'שליחת היום הבא למורים ✉'}
+          </Link>
+        )}
         {!locked && !day.missingLock && date <= today && teachers.length > 0 && (
           <form action={lockWholeDay} className="inline">
             <input type="hidden" name="date" value={date} />
