@@ -1,7 +1,7 @@
 import 'server-only';
 import { isActivityDate } from './activityDays';
 import { LESSON_MINUTES } from './constants';
-import { addDays, taughtBy } from './day';
+import { addDays, choirMinutesMap, taughtBy } from './day';
 import { loadPayroll } from './data';
 import { payrollRange, payrollRemaining, teacherPayroll } from './payroll';
 import type { DB } from './supabase/server';
@@ -14,6 +14,7 @@ const isActiveWeek = (sunday: string) => [0, 1, 2, 3, 4, 5].some((i) => isActivi
 export async function monthPayroll(db: DB, teachers: Teacher[], month: string, today: string) {
   const range = payrollRange(month);
   const data = await loadPayroll(db, range);
+  const choirMinutes = choirMinutesMap(data.choirs);
   const involved = new Set([
     ...data.lessons.map(taughtBy), ...data.extras.map((e) => e.teacher_id), ...data.payroll.map((p) => p.teacher_id),
   ]);
@@ -25,7 +26,7 @@ export async function monthPayroll(db: DB, teachers: Teacher[], month: string, t
       p: teacherPayroll({
         teacherId: t.id, month, rows: data.lessons, closures: data.closures, extras: data.extras,
         minWeeklyHours: t.min_weekly_hours, rate: t.hourly_rate == null ? null : Number(t.hourly_rate),
-        today, lessonMinutes: LESSON_MINUTES, isActiveWeek,
+        today, lessonMinutes: LESSON_MINUTES, isActiveWeek, choirMinutes, gapMarks: data.gapMarks,
       }),
       paid: data.payroll.find((x) => x.teacher_id === t.id),
     }));

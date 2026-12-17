@@ -2,11 +2,11 @@ import 'server-only';
 import { activityDays, ACTIVITY_YEAR } from './activityDays';
 import { billClosedDays } from './charging';
 import { LESSON_MINUTES } from './constants';
-import { addDays, choirSlots, dayRows, dayStats, dayTeacherIds, israelToday, overdueDates, unknownTrackStudents } from './day';
-import { hasChoirDays, loadAll } from './data';
+import { addDays, choirMinutesMap, choirSlots, dayRows, dayStats, dayTeacherIds, gapMinutes, israelToday, overdueDates, taughtBy, teacherGaps, unknownTrackStudents } from './day';
+import { hasChoirDays, loadAll, loadGapMarks } from './data';
 import { oncePerKey } from './oncePerKey';
 import type { DB } from './supabase/server';
-import { fullName, type DayClosure, type DayLesson, type DayStats, type TeacherExtra } from './types';
+import { fullName, type Choir, type DayClosure, type DayLesson, type DayStats, type TeacherExtra } from './types';
 
 const MISSING = ['42P01', 'PGRST205', 'PGRST204', '42703'];
 export const LOCK_MISSING = 'צריך להריץ את 0052_day_lock.sql ב-Supabase';
@@ -75,13 +75,18 @@ export class MissingTracks extends Error {
 
 /** תמונת המצב של היום, מהמסד */
 async function snapshot(db: DB, date: string, unbilled: number): Promise<DayStats> {
-  const [final, extras, charges] = (await Promise.all([
+  const gapMarks = loadGapMarks(db, date, date);
+  const [final, extras, charges, choirs] = (await Promise.all([
     db.from('day_lessons').select('*').eq('lesson_date', date),
     db.from('teacher_extras').select('minutes').eq('extra_date', date),
     db.from('lesson_charges').select('amount').eq('lesson_date', date).neq('kind', 'manual'),
+    db.from('choirs').select('id, start_time, end_time'),
   ])).map(check);
-  return dayStats(final.data as DayLesson[], extras.data as Pick<TeacherExtra, 'minutes'>[],
-    charges.data as { amount: number }[], unbilled, LESSON_MINUTES);
+  const rows = final.data as DayLesson[];
+  const options = { lessonMinutes: LESSON_MINUTES, choirMinutes: choirMinutesMap(choirs.data as Choir[]), marks: (await gapMarks).marks };
+  const gaps = [...new Set(rows.map(taughtBy))].reduce((n, id) => n + gapMinutes(teacherGaps(rows, id, options)), 0);
+  return dayStats(rows, extras.data as Pick<TeacherExtra, 'minutes'>[],
+    charges.data as { amount: number }[], unbilled, LESSON_MINUTES, gaps);
 }
 
 /**

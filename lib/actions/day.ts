@@ -231,6 +231,24 @@ export async function addDayExtra(fd: FormData) {
   done(to, `נוספו ${minutes} דקות למורה`);
 }
 
+/** חור באמצע היום: משלמים או לא משלמים למורה (מחליף את הכלל האוטומטי לחור הזה) */
+export async function setTeacherGap(fd: FormData) {
+  const date = str(fd, 'date');
+  const cardId = num(fd, 'teacher_id');
+  const gapTeacher = num(fd, 'gap_teacher');
+  const start = str(fd, 'start_time');
+  if (!validDate(date) || !cardId || !gapTeacher || !/^\d{2}:\d{2}$/.test(start)) fail('/daily', 'תאריך, מורה או שעה לא תקינים');
+  const to = back(date, cardId!);
+  const paid = str(fd, 'paid') === '1';
+  const db = await createClient();
+  if (await isLocked(db, date)) fail(to, LOCKED);
+  const { error } = await db.from('teacher_gaps').upsert(
+    { teacher_id: gapTeacher, lesson_date: date, start_time: start, paid }, { onConflict: 'teacher_id,lesson_date,start_time' },
+  );
+  if (error) fail(to, error.code === '42P01' || error.code === 'PGRST205' ? 'צריך להריץ את 0072_teacher_gaps.sql ב-Supabase' : dbMessage(error));
+  done(to, paid ? `החור ב-${start} משולם למורה` : `החור ב-${start} לא משולם למורה`);
+}
+
 export async function deleteDayExtra(fd: FormData) {
   const date = str(fd, 'date');
   const to = back(date, num(fd, 'teacher_id') ?? 0);

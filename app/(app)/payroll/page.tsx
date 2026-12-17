@@ -4,7 +4,7 @@ import { Empty, Flash, one, PageHead, type SP } from '@/components/ui';
 import { addTeacherExtra, approvePayroll, attachPayrollProof, cancelPayroll, deleteTeacherExtra } from '@/lib/actions/payroll';
 import { monthLabel, shekel } from '@/lib/billing';
 import { LESSON_MINUTES, TX_METHOD_LABELS, TX_METHODS } from '@/lib/constants';
-import { addDays, dmy, hoursLabel } from '@/lib/day';
+import { addDays, dmy, GAP_MAX_MINUTES, GAPS_FROM, hoursLabel } from '@/lib/day';
 import { loadTables } from '@/lib/data';
 import { monthsMissingReceipt } from '@/lib/payroll';
 import { monthPayroll } from '@/lib/payrollMonth';
@@ -67,6 +67,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: SP }
       )}
       <p className="muted">
         נספר: שיעור שהתלמיד/ה הגיע/ה אליו או לא הגיע/ה בלי הודעה, וביטול מראש באמצע היום ({LESSON_MINUTES} דק&apos; לשיעור).
+        מ-{dmy(GAPS_FROM)} נספר גם חור באמצע היום, בלי תלמיד/ה, עד {GAP_MAX_MINUTES} דק&apos;.
         אפשר לשנות לכל שיעור בסגירת יום (&quot;למורה&quot;). מילוי מקום נספר למי שלימד/ה. מינימום שבועי: רק בשבוע שהסתיים ויש בו פעילות לפי הלוח.
       </p>
 
@@ -74,7 +75,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: SP }
         {rows.length === 0 ? <Empty>אין שעות בחודש הזה</Empty> : (
           <table className="day-table">
             <thead>
-              <tr><th>מורה</th><th>שיעורים</th><th>מילוי מקום</th><th>תוספות</th><th>השלמה למינימום</th><th>בונוסים</th><th>לשעה</th><th>סה&quot;כ</th><th>תשלום</th></tr>
+              <tr><th>מורה</th><th>שיעורים</th><th>מילוי מקום</th><th>חורים</th><th>תוספות</th><th>השלמה למינימום</th><th>בונוסים</th><th>לשעה</th><th>סה&quot;כ</th><th>תשלום</th></tr>
             </thead>
             <tbody>
               {rows.map(({ t, p, paid }) => (
@@ -88,6 +89,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: SP }
                   </td>
                   <td className="nowrap">{hoursLabel(p.ownMinutes)}</td>
                   <td className="nowrap">{p.subMinutes ? hoursLabel(p.subMinutes) : '—'}</td>
+                  <td className="nowrap">
+                    {p.gapMinutes ? hoursLabel(p.gapMinutes) : '—'}
+                    {p.gapAndExtraDays.length > 0 && <div><a className="badge badge-pending" href={`#pay-${t.id}`}>לבדוק כפילות</a></div>}
+                  </td>
                   <td className="nowrap">{p.extraMinutes ? hoursLabel(p.extraMinutes) : '—'}</td>
                   <td className="nowrap">{p.topupMinutes ? hoursLabel(p.topupMinutes) : t.min_weekly_hours ? '—' : <span className="muted">אין מינימום</span>}</td>
                   <td className="nowrap">{p.bonus ? shekel(p.bonus) : '—'}</td>
@@ -169,6 +174,26 @@ export default async function PayrollPage({ searchParams }: { searchParams: SP }
                 <strong>ימים שלא נסגרו:</strong>{' '}
                 {p.openDays.map((d) => <Link key={d} className="chip" href={`/daily?date=${d}`}>{dmy(d)}</Link>)}
               </p>
+            )}
+
+            {p.gapAndExtraDays.length > 0 && (
+              <p>
+                <strong>אולי נספר פעמיים</strong> (חור משולם, ובאותו יום גם תוספת זמן שנרשמה ביד):{' '}
+                {p.gapAndExtraDays.map((d) => <Link key={d} className="chip" href={`/daily?date=${d}#t${t.id}`}>{dmy(d)}</Link>)}
+              </p>
+            )}
+            {p.gaps.length > 0 && (
+              <>
+                <h3>חורים באמצע היום</h3>
+                <ul className="list">
+                  {p.gaps.map((g) => (
+                    <li key={`${g.date}:${g.start}`}>
+                      <div><Link href={`/daily?date=${g.date}#t${t.id}`}>{dmy(g.date)}</Link> · {g.start} · {g.minutes} דק&apos;</div>
+                      <span className={`pay-mark${g.paid ? ' on' : ''}`}>{g.paid ? 'משולם' : 'לא משולם'}{g.manual && ' (ידני)'}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
 
             <h3>לפי שבועות</h3>

@@ -6,7 +6,7 @@ import type { DB } from './supabase/server';
 import { isTimed } from './types';
 import type {
   BillingSettings, Branch, Charge, Choir, Contact, DayClosure, DayLesson, DayLock, Enrollment, FundCommitment, Instrument, Receipt, ReceiptCertificate, TeacherExtra, TeacherPayroll, Lesson, Payment, Room, Student,
-  Teacher, TeacherHours,
+  Teacher, TeacherHours, TeacherGapMark,
 } from './types';
 
 type Raw = Record<string, unknown[]>;
@@ -197,9 +197,17 @@ export async function hasChoirDays(db: DB): Promise<boolean> {
   return !error;
 }
 
+/** הסימונים הידניים על חורים באמצע היום. missing = עוד לא הורץ 0072 (ואז החורים לפי הכלל בלבד) */
+export async function loadGapMarks(db: DB, from: string, to: string): Promise<{ marks: TeacherGapMark[]; missing: boolean }> {
+  const { data, error } = await db.from('teacher_gaps').select('*').gte('lesson_date', from).lte('lesson_date', to);
+  if (error?.code === '42P01' || error?.code === 'PGRST205') return { marks: [], missing: true };
+  if (error) throw new Error(error.message);
+  return { marks: data as TeacherGapMark[], missing: false };
+}
+
 /** סגירת יום: השיעורים שנשמרו והמורים שסגרו את היום */
 export async function loadDay(db: DB, date: string) {
-  const [lessons, closures, sub, lock, extras, movedOut, choirDays] = await Promise.all([
+  const [lessons, closures, sub, lock, extras, movedOut, choirDays, gaps] = await Promise.all([
     db.from('day_lessons').select('*').eq('lesson_date', date).order('start_time'),
     db.from('day_closures').select('*').eq('lesson_date', date),
     // 0040 (מילוי מקום) כבר הורצה?
@@ -209,13 +217,14 @@ export async function loadDay(db: DB, date: string) {
     db.from('teacher_extras').select('*').eq('extra_date', date).not('minutes', 'is', null).order('id'),
     db.from('day_lessons').select('*').eq('moved_from', date),
     hasChoirDays(db),
+    loadGapMarks(db, date, date),
   ]);
   const firstError = [lessons, closures].find((r) => r.error)?.error;
   // עד שמריצים את 0039: מציגים את מערכת השעות הקבועה, בלי אפשרות לשמור
   if (firstError?.code === '42P01' || firstError?.code === 'PGRST205') {
     return { lessons: [] as DayLesson[], closures: [] as DayClosure[], missingTables: true, missingSubstitute: true,
       missingLock: true, lock: null as DayLock | null, extras: [] as TeacherExtra[], movedOut: [] as DayLesson[],
-      missingChoir: true };
+      missingChoir: true, gapMarks: [] as TeacherGapMark[], missingGaps: true };
   }
   if (firstError) throw new Error(firstError.message);
   return { lessons: lessons.data as DayLesson[], closures: closures.data as DayClosure[], missingTables: false,
@@ -225,6 +234,7 @@ export async function loadDay(db: DB, date: string) {
     extras: (extras.data ?? []) as TeacherExtra[],
     movedOut: (movedOut.data ?? []) as DayLesson[],
     missingChoir: !choirDays,
+    gapMarks: gaps.marks, missingGaps: gaps.missing,
   };
 }
 
@@ -242,15 +252,17 @@ export async function loadHistory(db: DB, who: { student: number } | { teacher: 
   }
   const lessons = await q;
   if (lessons.error) {
-    if (['42P01', 'PGRST205', '42703'].includes(lessons.error.code)) return { lessons: [] as DayLesson[], closures: [] as DayClosure[] };
+    if (['42P01', 'PGRST205', '42703'].includes(lessons.error.code)) return { lessons: [] as DayLesson[], closures: [] as DayClosure[], gapMarks: [] as TeacherGapMark[] };
     throw new Error(lessons.error.message);
   }
   const rows = lessons.data as DayLesson[];
   const dates = [...new Set(rows.map((r) => r.lesson_date))];
-  if (!dates.length) return { lessons: rows, closures: [] as DayClosure[] };
+  if (!dates.length) return { lessons: rows, closures: [] as DayClosure[], gapMarks: [] as TeacherGapMark[] };
   const closures = await db.from('day_closures').select('*').in('lesson_date', dates);
   if (closures.error) throw new Error(closures.error.message);
-  return { lessons: rows, closures: closures.data as DayClosure[] };
+  const sorted = [...dates].sort();
+  const { marks } = await loadGapMarks(db, sorted[0], sorted.at(-1)!);
+  return { lessons: rows, closures: closures.data as DayClosure[], gapMarks: marks };
 }
 
 /** הקבלות (של תלמיד/ה אחד/ת, או של כולם). עד שמריצים את 0042 - רשימה ריקה */
@@ -273,17 +285,20 @@ export async function loadCertificates(db: DB, studentId?: number): Promise<{ ce
 
 /** שכר מורים לחודש: השיעורים מסגירות היום (כולל סוף השבוע האחרון), התוספות, ומה שכבר אושר. עד 0046 - בלי תוספות ואישורים */
 export async function loadPayroll(db: DB, range: { first: string; to: string }) {
-  const [lessons, closures, extras, payroll] = await Promise.all([
+  const [lessons, closures, extras, payroll, choirs, gaps] = await Promise.all([
     db.from('day_lessons').select('*').gte('lesson_date', range.first).lte('lesson_date', range.to),
     db.from('day_closures').select('*').gte('lesson_date', range.first).lte('lesson_date', range.to),
     db.from('teacher_extras').select('*').gte('extra_date', range.first).lte('extra_date', range.to).order('extra_date'),
     db.from('teacher_payroll').select('*, transactions(*)').eq('month', range.first),
+    db.from('choirs').select('id, start_time, end_time'),
+    loadGapMarks(db, range.first, range.to),
   ]);
-  const err = [lessons, closures].find((r) => r.error)?.error;
+  const err = [lessons, closures, choirs].find((r) => r.error)?.error;
   if (err) throw new Error(err.message);
   const missing = !!(extras.error || payroll.error);
   return {
     lessons: lessons.data as DayLesson[], closures: closures.data as DayClosure[],
     extras: (extras.data ?? []) as TeacherExtra[], payroll: (payroll.data ?? []) as TeacherPayroll[], missing,
+    choirs: choirs.data as Pick<Choir, 'id' | 'start_time' | 'end_time'>[], gapMarks: gaps.marks,
   };
 }

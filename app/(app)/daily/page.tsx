@@ -5,7 +5,7 @@ import { Empty, Flash, one, PageHead, type SP } from '@/components/ui';
 import { lockWholeDay, setDayTracks, unlockDay } from '@/lib/actions/day';
 import { DAYS, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS } from '@/lib/constants';
 import {
-  addDays, choirSlots, dayLabel, dayRows, dayTeacherIds, dmy, hoursLabel, israelToday, mobilePhone, scheduledRows,
+  addDays, choirMinutesMap, choirSlots, dayLabel, dayRows, dayTeacherIds, dmy, hoursLabel, israelToday, mobilePhone, scheduledRows,
   unknownTrackStudents, validDate, weekdayOf,
 } from '@/lib/day';
 import { autoLockOverdue } from '@/lib/dayLock';
@@ -175,6 +175,9 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
       {teachers.length === 0 ? <Empty>אין שיעורים קבועים ביום {DAYS[weekday]}</Empty> : (
         <DayBoard
           date={date}
+          gapMarks={day.gapMarks}
+          missingGaps={day.missingGaps}
+          choirMinutes={[...choirMinutesMap(all.choirs)]}
           locked={!!locked}
           canMove={!day.missingLock}
           future={date > today}

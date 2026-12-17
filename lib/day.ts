@@ -1,7 +1,7 @@
 import { ATTENDANCES, BILLABLE, CHOIR_INSTRUMENT, DAYS, type Attendance, type PaymentTrack } from './constants';
-import { hhmm } from './time';
+import { fmt, hhmm, toMin } from './time';
 import {
-  isTimed, type Choir, type Contact, type DayLesson, type DayStats, type Enrollment, type Lesson, type TeacherExtra,
+  isTimed, type Choir, type Contact, type DayLesson, type DayStats, type Enrollment, type Lesson, type TeacherExtra, type TeacherGapMark,
 } from './types';
 
 /** שורה בסגירת יום (מה שנשמר במסד, בלי מזהה) */
@@ -227,6 +227,8 @@ export function overdueDates(candidates: string[], locked: Set<string>, from: st
 /** תמונת מצב של יום: כמה תלמידים, נוכחות, מורים, שעות למורים וסכומים */
 export function dayStats(
   rows: DayLesson[], extras: Pick<TeacherExtra, 'minutes'>[], charges: { amount: number }[], unbilled: number, lessonMinutes: number,
+  /** חורים באמצע היום שמשולמים למורים */
+  gapMinutes = 0,
 ): DayStats {
   const count = (a: Attendance) => rows.filter((r) => r.attendance === a).length;
   const extraMinutes = extras.reduce((n, e) => n + Number(e.minutes ?? 0), 0);
@@ -238,7 +240,7 @@ export function dayStats(
     substitutes: rows.filter((r) => r.substitute_id).length,
     added: rows.filter((r) => !r.lesson_id).length,
     moved: rows.filter((r) => r.moved_from).length,
-    teacherMinutes: lessonCount(teacherPaidRows(rows)) * lessonMinutes + extraMinutes,
+    teacherMinutes: lessonCount(teacherPaidRows(rows)) * lessonMinutes + extraMinutes + gapMinutes,
     extraMinutes,
     charged: Math.round(charges.reduce((n, c) => n + Number(c.amount), 0)),
     unbilled,
@@ -269,6 +271,59 @@ export function teacherPaidRows<T extends DayLesson>(rows: T[]): T[] {
     rows.filter((x) => x.lesson_date === r.lesson_date).map(pay)));
 }
 
+// ---- חור באמצע היום ----
+
+/** חורים נספרים אוטומטית מהתאריך הזה. לפניו הוסיפו אותם ביד כתוספת זמן, וחישוב אחורה היה משלם פעמיים */
+export const GAPS_FROM = '2026-12-17';
+/** חור ארוך יותר לא משולם אוטומטית (כנראה הפסקה בין שתי משמרות). אפשר לסמן ביד שמשלמים */
+export const GAP_MAX_MINUTES = 60;
+
+type GapRow = Pick<DayLesson, 'teacher_id' | 'substitute_id' | 'lesson_date' | 'start_time' | 'attendance' | 'choir_id'>;
+export type TeacherGap = { date: string; start: string; minutes: number; paid: boolean; manual: boolean };
+/** choirMinutes: כמה זמן נמשכת כל מקהלה. marks: הסימונים הידניים (0072) */
+export type GapOptions = { lessonMinutes: number; choirMinutes: Map<number, number>; marks: TeacherGapMark[] };
+
+export const choirMinutesMap = (choirs: Pick<Choir, 'id' | 'start_time' | 'end_time'>[]) =>
+  new Map(choirs.map((c) => [c.id, toMin(c.end_time) - toMin(c.start_time)]));
+
+/**
+ * החורים של מורה: זמן ריק, בלי אף תלמיד/ה רשום/ה, בין השיעור הראשון לאחרון שהמורה היה/תה בהם באותו יום.
+ * זמן שיש בו שורה (ביטול מראש, ביטול של המורה) לא נכנס לכאן: עליו קובע teacherPaidByRule.
+ * גם שיעור של המורה שממלא/ת מקום לימד/ה אינו חור: המורה לא היה/תה שם
+ */
+export function teacherGaps(rows: GapRow[], teacherId: number, o: GapOptions): TeacherGap[] {
+  const out: TeacherGap[] = [];
+  const marks = new Map(o.marks.filter((m) => m.teacher_id === teacherId).map((m) => [`${m.lesson_date}:${hhmm(m.start_time)}`, m.paid]));
+  const mine = rows.filter((r) => r.start_time && r.lesson_date >= GAPS_FROM && (taughtBy(r) === teacherId || r.teacher_id === teacherId));
+  for (const date of [...new Set(mine.map((r) => r.lesson_date))].sort()) {
+    const day = mine.filter((r) => r.lesson_date === date).map((r) => {
+      const start = toMin(r.start_time!);
+      return {
+        start, end: start + (r.choir_id ? o.choirMinutes.get(r.choir_id) ?? 60 : o.lessonMinutes),
+        there: taughtBy(r) === teacherId && held(r.attendance),
+      };
+    }).sort((a, b) => a.start - b.start);
+    const there = day.filter((r) => r.there);
+    if (there.length < 2) continue;
+    const last = Math.max(...there.map((r) => r.start));
+    let end = there[0].end;
+    for (const r of day) {
+      if (r.start < there[0].start) { end = Math.max(end, r.end); continue; }
+      if (r.start > last) break;
+      if (r.start > end) {
+        const start = fmt(end);
+        const minutes = r.start - end;
+        const mark = marks.get(`${date}:${start}`);
+        out.push({ date, start, minutes, paid: mark ?? minutes <= GAP_MAX_MINUTES, manual: mark !== undefined });
+      }
+      end = Math.max(end, r.end);
+    }
+  }
+  return out;
+}
+
+export const gapMinutes = (gaps: TeacherGap[]) => gaps.filter((g) => g.paid).reduce((n, g) => n + g.minutes, 0);
+
 // ---- היסטוריה ----
 
 /** שיעור שהמורה היה/תה בו: התלמיד/ה הגיע/ה, או לא הגיע/ה בלי הודעה (המורה חיכה/תה) */
@@ -286,7 +341,9 @@ export type TeacherDay = {
   lessons: DayLesson[];
   /** כמה מהם משולמים למורה (הגיע/ה, לא הגיע/ה, ביטול מראש באמצע היום, או סימון ידני) */
   held: number;
+  /** השיעורים, ועוד חורים משולמים באמצע היום */
   minutes: number;
+  gapMinutes: number;
   /** כל היום נסגר */
   closed: boolean;
   /** מורים שהמורה מילא/ה את מקומם ביום הזה */
@@ -305,7 +362,9 @@ export function lessonCount(rows: DayLesson[]): number {
 /** היסטוריית ימים של מורה, מהחדש לישן */
 export function teacherDays(
   rows: DayLesson[], teacherId: number, closures: { teacher_id: number; lesson_date: string }[], lessonMinutes: number,
+  gapOptions?: Omit<GapOptions, 'lessonMinutes'>,
 ): TeacherDay[] {
+  const gaps = gapOptions ? teacherGaps(rows, teacherId, { ...gapOptions, lessonMinutes }) : [];
   const dates = [...new Set(rows.map((r) => r.lesson_date))].sort().reverse();
   return dates.map((date) => {
     const ofDay = rows.filter((r) => r.lesson_date === date);
@@ -313,8 +372,9 @@ export function teacherDays(
       .sort((a, b) => (a.start_time ?? '99').localeCompare(b.start_time ?? '99'));
     const paid = new Set(teacherPaidRows(ofDay).map((r) => r.id));
     const held = lessonCount(lessons.filter((r) => paid.has(r.id)));
+    const gap = gapMinutes(gaps.filter((g) => g.date === date));
     return {
-      date, lessons, held, minutes: held * lessonMinutes,
+      date, lessons, held, minutes: held * lessonMinutes + gap, gapMinutes: gap,
       closed: lessons.every((r) => isClosed(r, closures)),
       substituteFor: [...new Set(lessons.filter((r) => r.teacher_id !== teacherId).map((r) => r.teacher_id))],
       replaced: ofDay.filter((r) => r.teacher_id === teacherId && r.substitute_id && r.substitute_id !== teacherId),

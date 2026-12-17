@@ -177,6 +177,8 @@ export type DayLesson = {
   /** מפגש מקהלה (לפני 0069: חסר) */
   choir_id?: number | null;
 };
+/** סימון ידני על חור באמצע היום של מורה (0072). בלי שורה = לפי הכלל (teacherGaps) */
+export type TeacherGapMark = { teacher_id: number; lesson_date: string; start_time: string; paid: boolean };
 export type DayClosure = { teacher_id: number; lesson_date: string; closed_at: string };
 /** יום שנסגר סופית לכל המורים */
 export type DayLock = {

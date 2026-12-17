@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { Empty } from '@/components/ui';
 import { ATTENDANCE_LABELS, ATTENDANCES, DAYS, LESSON_MINUTES } from '@/lib/constants';
-import { dmy, hoursLabel, isClosed, taughtBy, teacherDays, weekdayOf } from '@/lib/day';
+import { choirMinutesMap, dmy, hoursLabel, isClosed, taughtBy, teacherDays, weekdayOf } from '@/lib/day';
 import type { All } from '@/lib/data';
 import { hhmm } from '@/lib/time';
-import { fullName, type DayClosure, type DayLesson } from '@/lib/types';
+import { fullName, type DayClosure, type DayLesson, type TeacherGapMark } from '@/lib/types';
 
-type History = { lessons: DayLesson[]; closures: DayClosure[] };
+type History = { lessons: DayLesson[]; closures: DayClosure[]; gapMarks: TeacherGapMark[] };
 
 const dayLabel = (date: string) => `${DAYS[weekdayOf(date)]} ${dmy(date)}`;
 const dayLink = (d: { lesson_date: string; teacher_id: number }) => `/daily?date=${d.lesson_date}#t${d.teacher_id}`;
@@ -74,7 +74,8 @@ export function TeacherHistory({ all, history, teacherId, month }: {
   all: All; history: History; teacherId: number; month: string;
 }) {
   const { maps } = all;
-  const days = teacherDays(history.lessons, teacherId, history.closures, LESSON_MINUTES);
+  const days = teacherDays(history.lessons, teacherId, history.closures, LESSON_MINUTES,
+    { choirMinutes: choirMinutesMap(all.choirs), marks: history.gapMarks });
   const worked = days.filter((d) => d.lessons.length);
   const closedDays = worked.filter((d) => d.closed);
   const openDays = worked.length - closedDays.length;
@@ -96,7 +97,7 @@ export function TeacherHistory({ all, history, teacherId, month }: {
             <div className="stat"><div className="stat-num">{held}</div><div className="stat-label">שיעורים שהמורה היה/תה בהם</div></div>
             <div className="stat stat-pending"><div className="stat-num">{openDays}</div><div className="stat-label">ימים שעוד לא נסגרו (לא נספרו)</div></div>
           </div>
-          <p className="muted">שעות = שיעורים שהתלמיד/ה הגיע/ה או לא הגיע/ה בלי הודעה, {LESSON_MINUTES} דק׳ לשיעור. ביטול מראש וביטול של המורה לא נספרים.</p>
+          <p className="muted">שעות = שיעורים שהתלמיד/ה הגיע/ה או לא הגיע/ה בלי הודעה, {LESSON_MINUTES} דק׳ לשיעור. חור באמצע היום נספר. ביטול של המורה לא נספר, וביטול מראש נספר רק באמצע היום.</p>
           <div className="table-wrap">
             <table className="day-table">
               <thead><tr><th>יום</th><th>שעות</th><th>שיעורים</th><th>מילוי מקום</th><th>פירוט</th></tr></thead>
@@ -112,6 +113,7 @@ export function TeacherHistory({ all, history, teacherId, month }: {
                       </td>
                       <td className="nowrap">
                         <strong>{hoursLabel(d.minutes)}</strong>
+                        {d.gapMinutes > 0 && <div className="muted">כולל חור של {d.gapMinutes} דק&apos;</div>}
                         {times.length > 0 && <div className="muted">{times[0]}-{times.at(-1)}</div>}
                       </td>
                       <td>{counts.map((x) => `${ATTENDANCE_LABELS[x.a]} ${x.n}`).join(' · ') || '—'}</td>

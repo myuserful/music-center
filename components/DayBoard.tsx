@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { addDayExtra, deleteDayExtra, moveStudent, reopenDay, saveDay, setDayTracks } from '@/lib/actions/day';
+import { addDayExtra, deleteDayExtra, moveStudent, reopenDay, saveDay, setDayTracks, setTeacherGap } from '@/lib/actions/day';
 import { ConfirmButton } from './ConfirmButton';
 import {
-  ATTENDANCE_LABELS, ATTENDANCES, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS, STATUS_LABELS, type PaymentTrack, type Status,
+  ATTENDANCE_LABELS, ATTENDANCES, LESSON_MINUTES, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS, STATUS_LABELS, type PaymentTrack, type Status,
 } from '@/lib/constants';
-import { dayLabel, teacherPaidByRule, unknownTrackStudents, type DayRow } from '@/lib/day';
+import { dayLabel, gapMinutes, GAP_MAX_MINUTES, taughtBy, teacherGaps, teacherPaidByRule, unknownTrackStudents, type DayRow } from '@/lib/day';
+import type { TeacherGapMark } from '@/lib/types';
 import { fmt, TIME_OPTIONS, toMin } from '@/lib/time';
 
 export type DayTeacher = {
@@ -34,13 +35,16 @@ type Props = {
   canMove: boolean;
   /** יום עתידי: אפשר לשמור, אבל לא לסגור (סגירה מחייבת את התלמידים) */
   future: boolean;
+  /** חורים באמצע היום: הסימונים הידניים, ואורך כל מקהלה. missingGaps = אי אפשר לסמן עד 0072 */
+  gapMarks: TeacherGapMark[]; missingGaps: boolean; choirMinutes: [number, number][];
 };
 
-export function DayBoard({ date, teachers, students, instruments, choirs, allTeachers, locked, canMove, future }: Props) {
+export function DayBoard({ date, teachers, students, instruments, choirs, allTeachers, locked, canMove, future, gapMarks, missingGaps, choirMinutes }: Props) {
   const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
   const instrumentName = useMemo(() => new Map(instruments.map((i) => [i.id, i.name])), [instruments]);
   const teacherName = useMemo(() => new Map(allTeachers.map((t) => [t.id, t.name])), [allTeachers]);
   const choirName = useMemo(() => new Map(choirs.map((c) => [c.id, c.name])), [choirs]);
+  const gapOptions = useMemo(() => ({ lessonMinutes: LESSON_MINUTES, choirMinutes: new Map(choirMinutes), marks: gapMarks }), [choirMinutes, gapMarks]);
   return (
     <div className="day-cards">
       {teachers.map((t) => (
@@ -50,6 +54,7 @@ export function DayBoard({ date, teachers, students, instruments, choirs, allTea
           date={date} teacher={t} students={students} studentMap={studentMap}
           instruments={instruments} instrumentName={instrumentName} choirName={choirName}
           allTeachers={allTeachers} teacherName={teacherName} locked={locked} canMove={canMove} future={future}
+          others={teachers.filter((x) => x.id !== t.id)} gapOptions={gapOptions} missingGaps={missingGaps}
         />
       ))}
     </div>
@@ -65,10 +70,13 @@ const fmtClosed = (iso: string) =>
 
 function TeacherDay({
   date, teacher: t, students, studentMap, instruments, instrumentName, choirName, allTeachers, teacherName, locked, canMove, future,
+  others, gapOptions, missingGaps,
 }: {
   date: string; teacher: DayTeacher; students: DayStudent[]; studentMap: Map<number, DayStudent>;
   instruments: Named[]; instrumentName: Map<number, string>; choirName: Map<number, string>; allTeachers: Named[]; teacherName: Map<number, string>;
   locked: boolean; canMove: boolean; future: boolean;
+  /** שאר המורים של היום (מי שממלא/ת מקום אצל מורה אחר/ת לא בחור בזמן הזה) */
+  others: DayTeacher[]; gapOptions: Parameters<typeof teacherGaps>[2]; missingGaps: boolean;
 }) {
   const [rows, setRows] = useState<Row[]>(() => t.rows.map((r) => ({ ...r, key: nextKey++ })));
   const [query, setQuery] = useState('');
@@ -93,6 +101,12 @@ function TeacherDay({
   const isPaid = (r: DayRow) => r.teacher_paid ?? ruleFor(r);
   // סימון ידני שזהה לכלל לא נשמר כסימון (כך שאם הנוכחות משתנה, הכלל ממשיך לקבוע)
   const setPaid = (r: Row, v: boolean) => update(r.key, { teacher_paid: v === ruleFor(r) ? null : v });
+
+  // חורים באמצע היום, לפי מה שבמסך. בכרטיס של מילוי מקום: החורים של ממלא/ת המקום
+  const gapRow = (teacher: number) => (r: DayRow) => ({ ...r, teacher_id: teacher, lesson_date: date });
+  const ownRows = rows.map(gapRow(t.id));
+  const gapRows = [...ownRows, ...others.flatMap((x) => x.rows.map(gapRow(x.id)))];
+  const gaps = [...new Set(ownRows.map(taughtBy))].flatMap((who) => teacherGaps(gapRows, who, gapOptions).map((g) => ({ ...g, who })));
 
   const inDay = new Set(rows.map((r) => r.student_id));
   const q = query.trim();
@@ -401,6 +415,33 @@ function TeacherDay({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {gaps.length > 0 && (
+        <div className="day-extras">
+          <div className="day-extras-head">
+            <strong>חור באמצע היום</strong>
+            {gapMinutes(gaps) > 0 && <span className="chip chip-sub">+{gapMinutes(gaps)} דק&apos; למורה</span>}
+            <span className="muted">נכנס לשכר אוטומטית, עד {GAP_MAX_MINUTES} דק&apos;</span>
+          </div>
+          <ul className="day-extras-list">
+            {gaps.map((g) => (
+              <li key={`${g.who}:${g.start}`}>
+                <form action={setTeacherGap} className="inline">
+                  <input type="hidden" name="date" value={date} />
+                  <input type="hidden" name="teacher_id" value={t.id} />
+                  <input type="hidden" name="gap_teacher" value={g.who} />
+                  <input type="hidden" name="start_time" value={g.start} />
+                  <input type="hidden" name="paid" value={g.paid ? '0' : '1'} />
+                  {g.start}-{fmt(toMin(g.start) + g.minutes)}{g.who !== t.id && ` · ${subName(g.who)}`}{' '}
+                  <span className={`pay-mark${g.paid ? ' on' : ''}`}>{g.paid ? 'משולם למורה' : 'לא משולם למורה'}{g.manual && ' (ידני)'}</span>
+                  {!locked && !missingGaps && <button className="btn btn-xs">{g.paid ? 'לא לשלם' : 'לשלם'}</button>}
+                </form>
+              </li>
+            ))}
+          </ul>
+          {!locked && missingGaps && <p className="muted">כדי לבטל תשלום על חור צריך להריץ את 0072_teacher_gaps.sql ב-Supabase</p>}
         </div>
       )}
 
