@@ -1085,3 +1085,25 @@ a.link-chip:hover { text-decoration: underline; }
 .choir-sessions a.on { font-weight: 700; text-decoration: underline; }
 .choir-session-form { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .att-radio { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+
+/* שיעורים להשלמה: כשמתפנה מקום אצל מורה, הממתינים קופצים בכרטיס */
+.makeup-alert {
+  margin: 10px 0 12px; padding: 12px 14px; border-radius: var(--radius-sm);
+  background: var(--coral-soft); border: 2px solid var(--coral); color: var(--ink);
+  animation: makeup-in 0.35s var(--ease), makeup-pulse 1.6s ease-in-out 0.35s 3;
+}
+.makeup-alert-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 1rem; }
+.makeup-alert ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.makeup-alert li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 6px 10px; border-radius: 10px; background: var(--card);
+}
+.makeup-bell { display: inline-block; font-size: 1.3rem; transform-origin: 50% 10%; animation: makeup-ring 1.2s ease-in-out 0.35s 3; }
+.makeup-waiting { margin: 8px 0; padding: 6px 10px; border-radius: 10px; background: var(--pending-bg); font-size: 0.85rem; }
+.chip-makeup { background: var(--coral-soft); color: #a8402f; border-color: transparent; }
+.btn-makeup { margin-top: 4px; color: #a8402f; border-color: var(--coral); }
+.btn-makeup:hover { background: var(--coral-soft); }
+@keyframes makeup-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes makeup-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(239 111 92 / 0.5); } 50% { box-shadow: 0 0 0 10px rgb(239 111 92 / 0); } }
+@keyframes makeup-ring { 0%, 100% { transform: rotate(0); } 15%, 45% { transform: rotate(14deg); } 30%, 60% { transform: rotate(-14deg); } 75% { transform: rotate(0); } }
+@media (prefers-reduced-motion: reduce) { .makeup-alert, .makeup-bell { animation: none; } }

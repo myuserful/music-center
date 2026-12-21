@@ -14,7 +14,7 @@ import { StudentStatusFields } from '@/components/StudentStatusFields';
 import { BackLink, Empty, Flash, one, PageHead, StatusActions, StatusBadge, type SP } from '@/components/ui';
 import { isoDate } from '@/lib/age';
 import { account, SIBLING_CYCLE, SIBLING_DEFAULT_AMOUNT } from '@/lib/billing';
-import { attendedDates, isClosed } from '@/lib/day';
+import { attendedDates, dayLabel, isClosed } from '@/lib/day';
 import {
   addEnrollment, deleteEnrollment, deleteLesson, setEnrollmentStatus, setLessonStatus,
 } from '@/lib/actions/assignments';
@@ -24,14 +24,15 @@ import {
   BILLABLE, CHOIR_CAPACITY, DAYS, DEFAULT_LANGUAGE, LANGUAGES, GENDER_LABELS, STATUS_LABELS, STATUSES,
   STUDENT_STATUS_LABELS, type Gender,
 } from '@/lib/constants';
-import { loadAll, loadBilling, loadCertificates, loadHistory, loadReceipts } from '@/lib/data';
+import { loadAll, loadBilling, loadCertificates, loadHistory, loadMakeups, loadReceipts } from '@/lib/data';
+import { requestMakeup, updateMakeup } from '@/lib/actions/makeup';
 import { studentEmail } from '@/lib/mail';
 import { originalReceipts, referralHolder } from '@/lib/receiptMail';
 import { normalizePhone, siblingsOf } from '@/lib/siblings';
 import { createClient } from '@/lib/supabase/server';
 import { sumitConfigured } from '@/lib/sumit';
 import { hhmm } from '@/lib/time';
-import { fullName, isTimed, lessonWhen, type Student } from '@/lib/types';
+import { fullName, isTimed, lessonWhen, type MakeupRequest, type Student } from '@/lib/types';
 
 export default async function StudentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -40,13 +41,14 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   // שתי הטעינות במקביל (כל פנייה למסד לוקחת זמן ברשת)
   const month = one(sp.month) || isoDate(new Date()).slice(0, 7);
   const known = !isNew && !Number.isNaN(Number(id));
-  const [all, loadedBilling, history, receipts, certificates] = await Promise.all([
+  const [all, loadedBilling, history, receipts, certificates, makeups] = await Promise.all([
     loadAll(db),
     known ? loadBilling(db, Number(id)) : null,
     // כל ההיסטוריה: גם לתצוגה לפי חודש וגם לאישור הקבלה
     known ? loadHistory(db, { student: Number(id) }) : null,
     known ? loadReceipts(db, Number(id)) : null,
     known ? loadCertificates(db, Number(id)) : null,
+    known ? loadMakeups(db, { student: Number(id) }) : null,
   ]);
   const { maps } = all;
   const s: Student | undefined = isNew
@@ -241,6 +243,13 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
             </section>
           </div>
 
+          <MakeupCard
+            studentId={s.id} here={here} makeups={makeups!.requests} missing={makeups!.missing}
+            teachers={all.teachers.filter((t) => t.active).map((t) => ({ id: t.id, name: fullName(t) })).sort((a, b) => a.name.localeCompare(b.name, 'he'))}
+            lessonTeachers={[...new Set(lessons.map((l) => l.teacher_id))]}
+            teacherName={(tid) => fullName(maps.teacher.get(tid))}
+          />
+
           <StudentHistory
             all={all} month={month}
             history={{ ...history!, lessons: history!.lessons.filter((d) => month === 'all' || d.lesson_date.startsWith(month)) }}
@@ -350,5 +359,75 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
         </>
       )}
     </>
+  );
+}
+
+/** שיעורים להשלמה: מי שהחסיר/ה שיעור ורוצה להשלים. הממתינים קופצים בסגירת יום כשמתפנה מקום אצל המורה */
+function MakeupCard({ studentId, here, makeups, missing, teachers, lessonTeachers, teacherName }: {
+  studentId: number; here: string; makeups: MakeupRequest[]; missing: boolean;
+  teachers: { id: number; name: string }[]; lessonTeachers: number[]; teacherName: (id: number) => string;
+}) {
+  const open = makeups.filter((m) => !m.done_date);
+  const done = makeups.filter((m) => m.done_date).sort((a, b) => b.done_date!.localeCompare(a.done_date!)).slice(0, 5);
+  const action = (m: MakeupRequest, op: 'done' | 'undo' | 'delete', label: string, cls = 'btn btn-xs') => (
+    <form action={updateMakeup} className="inline">
+      <input type="hidden" name="id" value={m.id} />
+      <input type="hidden" name="op" value={op} />
+      <input type="hidden" name="back" value={`${here}#makeups`} />
+      {op === 'delete'
+        ? <ConfirmButton className={cls} message="לבטל את הבקשה להשלמה?">{label}</ConfirmButton>
+        : <button className={cls}>{label}</button>}
+    </form>
+  );
+  return (
+    <section className="card" id="makeups">
+      <h2>שיעורים להשלמה {open.length > 0 && <span className="chip chip-makeup">{open.length} ממתינים</span>}</h2>
+      {missing ? <p className="muted">כדי לסמן שיעורים להשלמה צריך להריץ את 0073_makeup_requests.sql ב-Supabase</p> : (
+        <>
+          {open.length === 0 ? <Empty>אין שיעורים שממתינים להשלמה</Empty> : (
+            <ul className="list">
+              {open.map((m) => (
+                <li key={m.id}>
+                  <div>
+                    <strong>אצל {teacherName(m.teacher_id)}</strong>
+                    <div className="muted">{m.missed_date ? `השיעור של ${dayLabel(m.missed_date)}` : 'ממתין/ה להשלמה'}{m.notes && ` · ${m.notes}`}</div>
+                  </div>
+                  <div className="actions">
+                    {action(m, 'done', 'הושלם ✓')}
+                    {action(m, 'delete', 'ביטול', 'btn btn-xs btn-danger')}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form action={requestMakeup} className="row-form" style={{ marginTop: 12 }}>
+            <input type="hidden" name="student_id" value={studentId} />
+            <input type="hidden" name="back" value={`${here}#makeups`} />
+            <select name="teacher_id" required aria-label="אצל איזה מורה" defaultValue={lessonTeachers[0] ?? ''}>
+              <option value="" disabled>אצל איזה מורה</option>
+              {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <label className="inline">איזה שיעור הוחסר <input type="date" name="missed_date" aria-label="תאריך השיעור שהוחסר" /></label>
+            <input name="notes" placeholder="הערה (למשל: הייתה חולה)" aria-label="הערה" maxLength={200} />
+            <button className="btn btn-xs btn-primary">+ רוצה השלמה</button>
+          </form>
+          {done.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <strong className="muted">הושלמו לאחרונה</strong>
+              <ul className="list">
+                {done.map((m) => (
+                  <li key={m.id}>
+                    <div className="muted">
+                      {m.missed_date ? dayLabel(m.missed_date) : 'שיעור'} אצל {teacherName(m.teacher_id)} · הושלם ב{dayLabel(m.done_date!)}
+                    </div>
+                    {action(m, 'undo', 'עוד לא הושלם', 'btn btn-xs btn-ghost')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }

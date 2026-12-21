@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { addDayExtra, deleteDayExtra, moveStudent, reopenDay, saveDay, setDayTracks, setTeacherGap } from '@/lib/actions/day';
+import { requestMakeup } from '@/lib/actions/makeup';
+import { freeSlots } from '@/lib/makeup';
 import { ConfirmButton } from './ConfirmButton';
 import {
   ATTENDANCE_LABELS, ATTENDANCES, LESSON_MINUTES, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS, STATUS_LABELS, type PaymentTrack, type Status,
@@ -17,7 +19,11 @@ export type DayTeacher = {
   extras: { id: number; minutes: number; reason: string }[];
   /** תלמידים שהועברו מהיום הזה ליום אחר (חד-פעמי) */
   movedOut: { studentId: number; date: string; label: string; teacherId: number; time: string | null; teacher: string | null }[];
+  /** המערכת הקבועה של היום (מי שהוסר/ה או הועבר/ה מפנה מקום) */
+  scheduled: Pick<DayRow, 'student_id' | 'start_time' | 'choir_id'>[];
 };
+/** תלמיד/ה שממתין/ה להשלמת שיעור אצל מורה */
+export type DayMakeup = { id: number; studentId: number; teacherId: number; missedDate: string | null; missedLabel: string; notes: string };
 export type DayStudent = {
   id: number; name: string; active: boolean; phone: string; requested: number[]; track: PaymentTrack;
   lessons: { id: number; teacher_id: number; instrument_id: number; status: Status }[];
@@ -37,9 +43,13 @@ type Props = {
   future: boolean;
   /** חורים באמצע היום: הסימונים הידניים, ואורך כל מקהלה. missingGaps = אי אפשר לסמן עד 0072 */
   gapMarks: TeacherGapMark[]; missingGaps: boolean; choirMinutes: [number, number][];
+  /** כל מי שממתין/ה להשלמה (של כל המורים). missingMakeups = עוד לא הורצה 0073 */
+  makeups: DayMakeup[]; missingMakeups: boolean;
 };
 
-export function DayBoard({ date, teachers, students, instruments, choirs, allTeachers, locked, canMove, future, gapMarks, missingGaps, choirMinutes }: Props) {
+export function DayBoard({
+  date, teachers, students, instruments, choirs, allTeachers, locked, canMove, future, gapMarks, missingGaps, choirMinutes, makeups, missingMakeups,
+}: Props) {
   const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
   const instrumentName = useMemo(() => new Map(instruments.map((i) => [i.id, i.name])), [instruments]);
   const teacherName = useMemo(() => new Map(allTeachers.map((t) => [t.id, t.name])), [allTeachers]);
@@ -55,6 +65,7 @@ export function DayBoard({ date, teachers, students, instruments, choirs, allTea
           instruments={instruments} instrumentName={instrumentName} choirName={choirName}
           allTeachers={allTeachers} teacherName={teacherName} locked={locked} canMove={canMove} future={future}
           others={teachers.filter((x) => x.id !== t.id)} gapOptions={gapOptions} missingGaps={missingGaps}
+          makeups={makeups.filter((m) => m.teacherId === t.id)} missingMakeups={missingMakeups}
         />
       ))}
     </div>
@@ -70,13 +81,15 @@ const fmtClosed = (iso: string) =>
 
 function TeacherDay({
   date, teacher: t, students, studentMap, instruments, instrumentName, choirName, allTeachers, teacherName, locked, canMove, future,
-  others, gapOptions, missingGaps,
+  others, gapOptions, missingGaps, makeups, missingMakeups,
 }: {
   date: string; teacher: DayTeacher; students: DayStudent[]; studentMap: Map<number, DayStudent>;
   instruments: Named[]; instrumentName: Map<number, string>; choirName: Map<number, string>; allTeachers: Named[]; teacherName: Map<number, string>;
   locked: boolean; canMove: boolean; future: boolean;
   /** שאר המורים של היום (מי שממלא/ת מקום אצל מורה אחר/ת לא בחור בזמן הזה) */
   others: DayTeacher[]; gapOptions: Parameters<typeof teacherGaps>[2]; missingGaps: boolean;
+  /** הממתינים להשלמה אצל המורה הזה/ו */
+  makeups: DayMakeup[]; missingMakeups: boolean;
 }) {
   const [rows, setRows] = useState<Row[]>(() => t.rows.map((r) => ({ ...r, key: nextKey++ })));
   const [query, setQuery] = useState('');
@@ -108,6 +121,11 @@ function TeacherDay({
   const gapRows = [...ownRows, ...others.flatMap((x) => x.rows.map(gapRow(x.id)))];
   const gaps = [...new Set(ownRows.map(taughtBy))].flatMap((who) => teacherGaps(gapRows, who, gapOptions).map((g) => ({ ...g, who })));
 
+  // שעות העבודה של היום, לפי מה שבמסך: המורה, ומי שממלא/ת מקום בכרטיס הזה
+  const work = [...new Set([...(t.extras.length ? [t.id] : []), ...ownRows.map(taughtBy)])].map((who) => ({
+    who, ...teacherWorkDay(gapRows, who, gapOptions, (who === t.id ? t : others.find((x) => x.id === who))?.extras.reduce((n, e) => n + e.minutes, 0) ?? 0),
+  }));
+
   const inDay = new Set(rows.map((r) => r.student_id));
   const q = query.trim();
   const matches = q.length < 2 ? [] : students
@@ -115,21 +133,16 @@ function TeacherDay({
     .sort((a, b) => Number(b.active) - Number(a.active))
     .slice(0, 8);
 
-  const add = (s: DayStudent) => {
+  const add = (s: DayStudent, slot?: string) => {
     // שיעור קיים של התלמיד/ה אצל המורה הזה (למשל שיעור השלמה) - כדי שהחיוב יקושר אליו
     const lesson = s.lessons.find((l) => l.teacher_id === t.id);
     const known = [...s.lessons.map((l) => l.instrument_id), ...s.requested];
     const instrument = lesson?.instrument_id ?? known.find((i) => t.instrumentIds.includes(i)) ?? t.instrumentIds[0] ?? known[0] ?? null;
     const times = rows.map((r) => r.start_time).filter(Boolean).map((x) => toMin(x!));
-  // שעות העבודה של היום, לפי מה שבמסך: המורה, ומי שממלא/ת מקום בכרטיס הזה
-  const work = [...new Set([...(t.extras.length ? [t.id] : []), ...ownRows.map(taughtBy)])].map((who) => ({
-    who, ...teacherWorkDay(gapRows, who, gapOptions, (who === t.id ? t : others.find((x) => x.id === who))?.extras.reduce((n, e) => n + e.minutes, 0) ?? 0),
-  }));
-
-    const start = times.length ? fmt(Math.max(...times) + 30) : t.firstTime;
+    const start = slot ?? (times.length ? fmt(Math.max(...times) + 30) : t.firstTime);
     setRows((rs) => [...rs, {
       key: nextKey++, lesson_id: lesson?.id ?? null, student_id: s.id, instrument_id: instrument,
-      start_time: start, room_id: t.roomId, attendance: 'present', notes: '',
+      start_time: start, room_id: t.roomId, attendance: 'present', notes: slot ? 'שיעור השלמה' : '',
       // מי שמתווסף/ת ביום של מילוי מקום מלא - אצל אותו/ה ממלא/ת מקום
       substitute_id: daySub,
       teacher_paid: null,
@@ -140,6 +153,13 @@ function TeacherDay({
     setQuery('');
   };
 
+  // שיעורים להשלמה: מקום שהתפנה (ביטול, הסרה, העברה), ומי שממתין/ה להשלמה אצל המורה הזה/ו ועוד לא ביום
+  const free = closed ? [] : freeSlots(t.scheduled, rows);
+  const waiting = makeups.filter((m) => !inDay.has(m.studentId) && studentMap.has(m.studentId));
+  const pendingToday = (studentId: number) => makeups.some((m) => m.studentId === studentId && m.missedDate === date);
+  const madeUp = (studentId: number) => makeups.some((m) => m.studentId === studentId && m.missedDate !== date)
+    && !t.scheduled.some((x) => x.student_id === studentId);
+
   // מילוי מקום לכל היום: כשכל השיעורים אצל אותו/ה ממלא/ת מקום
   const subs = [...new Set(rows.map((r) => r.substitute_id))];
   const daySub = rows.length > 0 && subs.length === 1 ? subs[0] : null;
@@ -149,6 +169,9 @@ function TeacherDay({
 
   // תלמידים בלי מסלול תשלום: אי אפשר לסגור את היום עד שמעדכנים
   const noTrack = closed ? [] : unknownTrackStudents(rows, (id) => studentMap.get(id)?.track);
+
+  // מי שלא הגיע/ה לשיעור (ביטל/ה, לא הגיע/ה, המורה ביטל/ה) ועוד לא סומן/ה להשלמה
+  const wantsMakeup = (r: DayRow) => !missingMakeups && !locked && !future && !r.choir_id && r.attendance !== 'present' && !pendingToday(r.student_id);
 
   const counts = ATTENDANCES.map((a) => ({ a, n: rows.filter((r) => r.attendance === a).length })).filter((x) => x.n);
   const printHref = `/daily/print?date=${date}&teacher=${t.id}`;
@@ -170,6 +193,8 @@ function TeacherDay({
           <span className="chip chip-choir" title="מפגש מקהלה: מחייבים רק מי שהגיעה, וכל מפגש רביעי חינם">🎵 מקהלה {choirName.get(r.choir_id) ?? ''}</span>
         ) : !r.lesson_id && <span className="chip chip-plain">נוסף ליום הזה</span>}
         {r.pair && <span className="chip chip-plain" title="שיעור בזוג: מכל 4 שיעורים, הרביעי חינם">👥 בזוג</span>}
+        {!r.choir_id && pendingToday(r.student_id) && <span className="chip chip-makeup" title="סומן/ה שרוצה להשלים את השיעור הזה">🔁 ממתין/ה להשלמה</span>}
+        {!r.choir_id && !r.moved_from && madeUp(r.student_id) && <span className="chip chip-makeup" title="יסומן שהושלם כששומרים את היום">🔁 שיעור השלמה</span>}
         {lesson && lesson.status !== 'confirmed' && <span className={`badge badge-${lesson.status}`}>{STATUS_LABELS[lesson.status]}</span>}
       </>
     );
@@ -208,31 +233,6 @@ function TeacherDay({
         </div>
       </div>
 
-      {closed ? (
-        <>
-          <div className="table-wrap">
-            <table className="day-table">
-              <thead><tr><th>שעה</th><th>תלמיד/ה</th><th>כלי</th><th>לימד/ה</th><th>נוכחות</th><th>הערה</th></tr></thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.key} className={`att-${r.attendance}`}>
-                    <td className="nowrap">{r.start_time ?? '—'}</td>
-                    <td>{studentCell(r)}</td>
-                    <td>{r.instrument_id ? instrumentName.get(r.instrument_id) : ''}</td>
-                    <td>{r.substitute_id ? <span className="chip chip-sub">{subName(r.substitute_id)}</span> : <span className="muted">קבוע/ה</span>}</td>
-                    <td>
-                      {ATTENDANCE_LABELS[r.attendance]}
-                      {!r.choir_id && <div className={`pay-mark${isPaid(r) ? ' on' : ''}`}>{isPaid(r) ? 'משולם למורה' : 'לא משולם למורה'}</div>}
-                    </td>
-                    <td>{r.notes}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!locked && (
-            <form action={reopenDay} className="form-foot">
-              <input type="hidden" name="date" value={date} />
       {work.map((w) => (
         <div key={w.who} className="day-work no-print">
           {w.who !== t.id && <span>{subName(w.who)} (מילוי מקום):</span>}
@@ -248,6 +248,40 @@ function TeacherDay({
         </div>
       ))}
 
+      {closed ? (
+        <>
+          <div className="table-wrap">
+            <table className="day-table">
+              <thead><tr><th>שעה</th><th>תלמיד/ה</th><th>כלי</th><th>לימד/ה</th><th>נוכחות</th><th>הערה</th></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.key} className={`att-${r.attendance}`}>
+                    <td className="nowrap">{r.start_time ?? '—'}</td>
+                    <td>{studentCell(r)}</td>
+                    <td>{r.instrument_id ? instrumentName.get(r.instrument_id) : ''}</td>
+                    <td>{r.substitute_id ? <span className="chip chip-sub">{subName(r.substitute_id)}</span> : <span className="muted">קבוע/ה</span>}</td>
+                    <td>
+                      {ATTENDANCE_LABELS[r.attendance]}
+                      {!r.choir_id && <div className={`pay-mark${isPaid(r) ? ' on' : ''}`}>{isPaid(r) ? 'משולם למורה' : 'לא משולם למורה'}</div>}
+                      {wantsMakeup(r) && (
+                        <form action={requestMakeup} className="inline">
+                          <input type="hidden" name="date" value={date} />
+                          <input type="hidden" name="teacher_id" value={t.id} />
+                          <button className="btn btn-xs btn-makeup" name="makeup_student" value={r.student_id} title="יקפוץ בסגירת יום כשיתפנה מקום אצל המורה">
+                            🔁 רוצה השלמה
+                          </button>
+                        </form>
+                      )}
+                    </td>
+                    <td>{r.notes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!locked && (
+            <form action={reopenDay} className="form-foot">
+              <input type="hidden" name="date" value={date} />
               <input type="hidden" name="teacher_id" value={t.id} />
               <ConfirmButton className="btn btn-xs btn-danger" message={`לבטל את סגירת היום של ${t.name}? השיעורים שנשמרו נשארים, והיום חוזר להיות פתוח לעריכה`}>
                 ביטול סגירת יום
@@ -275,6 +309,37 @@ function TeacherDay({
               {substitutes.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </label>
+          {waiting.length > 0 && (free.length > 0 ? (
+            <div className="makeup-alert" role="alert">
+              <div className="makeup-alert-head">
+                <span className="makeup-bell" aria-hidden>🔔</span>
+                <strong>התפנה מקום ב-{free.join(', ')}</strong>
+                <span>· {waiting.length === 1 ? 'מחכה' : `מחכים ${waiting.length}`} להשלמת שיעור אצל {t.name}:</span>
+              </div>
+              <ul>
+                {waiting.map((m) => {
+                  const s = studentMap.get(m.studentId)!;
+                  return (
+                    <li key={m.id}>
+                      <a href={`/students/${s.id}`} target="_blank" rel="noreferrer"><strong>{s.name}</strong></a>
+                      {s.phone && <span className="nowrap" dir="ltr">{s.phone}</span>}
+                      <span className="muted">{m.missedLabel ? `החסיר/ה ב${m.missedLabel}` : 'ממתין/ה להשלמה'}{m.notes && ` · ${m.notes}`}</span>
+                      {free.map((time) => (
+                        <button key={time} type="button" className="btn btn-xs btn-primary" onClick={() => add(s, time)}>
+                          הוספה ל-{time}
+                        </button>
+                      ))}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : (
+            <p className="makeup-waiting">
+              🔁 ממתינים להשלמה אצל {t.name}: {waiting.map((m) => studentMap.get(m.studentId)!.name).join(', ')}
+              <span className="muted"> (יקפצו כאן כשיתפנה מקום)</span>
+            </p>
+          ))}
           <div className="table-wrap">
             <table className="day-table">
               <thead><tr><th>שעה</th><th>תלמיד/ה</th><th>כלי</th><th>לימד/ה</th><th>נוכחות</th><th>הערה</th><th /></tr></thead>
@@ -328,6 +393,14 @@ function TeacherDay({
                         <input type="checkbox" checked={isPaid(r)} onChange={(e) => setPaid(r, e.target.checked)} />
                         משולם למורה{r.teacher_paid !== null && ' (ידני)'}
                       </label>}
+                      {wantsMakeup(r) && (
+                        <button
+                          className="btn btn-xs btn-makeup" formAction={requestMakeup} name="makeup_student" value={r.student_id}
+                          title="יקפוץ בסגירת יום כשיתפנה מקום אצל המורה. השינויים בכרטיס נשמרים יחד עם הסימון"
+                        >
+                          🔁 רוצה השלמה
+                        </button>
+                      )}
                     </td>
                     <td>
                       <input

@@ -6,7 +6,7 @@ import type { DB } from './supabase/server';
 import { isTimed } from './types';
 import type {
   BillingSettings, Branch, Charge, Choir, Contact, DayClosure, DayLesson, DayLock, Enrollment, FundCommitment, Instrument, Receipt, ReceiptCertificate, TeacherExtra, TeacherPayroll, Lesson, Payment, Room, Student,
-  Teacher, TeacherHours, TeacherGapMark,
+  Teacher, TeacherHours, TeacherGapMark, MakeupRequest,
 } from './types';
 
 type Raw = Record<string, unknown[]>;
@@ -203,6 +203,18 @@ export async function loadGapMarks(db: DB, from: string, to: string): Promise<{ 
   if (error?.code === '42P01' || error?.code === 'PGRST205') return { marks: [], missing: true };
   if (error) throw new Error(error.message);
   return { marks: data as TeacherGapMark[], missing: false };
+}
+
+/**
+ * שיעורים להשלמה: הממתינים של כולם (open), או כל הבקשות של תלמיד/ה. missing = עוד לא הורצה 0073
+ */
+export async function loadMakeups(db: DB, who: { open: true } | { student: number }): Promise<{ requests: MakeupRequest[]; missing: boolean }> {
+  let q = db.from('makeup_requests').select('*').order('missed_date', { ascending: true, nullsFirst: false }).order('id');
+  q = 'open' in who ? q.is('done_date', null) : q.eq('student_id', who.student);
+  const { data, error } = await q;
+  if (error?.code === '42P01' || error?.code === 'PGRST205') return { requests: [], missing: true };
+  if (error) throw new Error(error.message);
+  return { requests: data as MakeupRequest[], missing: false };
 }
 
 /** סגירת יום: השיעורים שנשמרו והמורים שסגרו את היום */

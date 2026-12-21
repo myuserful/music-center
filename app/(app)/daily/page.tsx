@@ -9,7 +9,7 @@ import {
   taughtBy, teacherWorkDay, unknownTrackStudents, validDate, weekdayOf,
 } from '@/lib/day';
 import { autoLockOverdue } from '@/lib/dayLock';
-import { loadAll, loadDay } from '@/lib/data';
+import { loadAll, loadDay, loadMakeups } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
 import { fullName, requestedInstrumentIds, type DayLock } from '@/lib/types';
 
@@ -22,7 +22,7 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
   const db = await createClient();
   // ימים שלא נסגרו ביד נסגרים 24 שעות אחרי שנגמרו
   await autoLockOverdue(db);
-  const [all, day] = await Promise.all([loadAll(db), loadDay(db, date)]);
+  const [all, day, makeups] = await Promise.all([loadAll(db), loadDay(db, date), loadMakeups(db, { open: true })]);
   const { maps } = all;
   const weekday = weekdayOf(date);
   // יום שנפתח בחריגה לתיקון: פתוח כרגיל, עד שסוגרים אותו שוב
@@ -47,6 +47,8 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
       return {
         id: t.id, name: fullName(t), rows, saved, closedAt: closedAt.get(t.id) ?? null,
         scheduledCount: scheduledRows(all.lessons, t.id, date, choirs).length,
+        // המערכת הקבועה: מי שהוסר/ה או הועבר/ה מהיום מפנה מקום (לשיעורי השלמה)
+        scheduled: scheduledRows(all.lessons, t.id, date, choirs).map((r) => ({ student_id: r.student_id, start_time: r.start_time, choir_id: r.choir_id })),
         instrumentIds: all.teacherInstrumentIds(t.id),
         roomId: hours.find((h) => h.room_id)?.room_id ?? t.room_id,
         firstTime: hours[0]?.start_time.slice(0, 5) ?? null,
@@ -69,13 +71,13 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
     track: s.payment_track,
   }));
 
-  const closedCount = teachers.filter((t) => t.closedAt).length;
-  // תלמידים בלי מסלול תשלום ביום: אי אפשר לסגור עד שמעדכנים (ביום נעול - לא חויבו)
   // שעות המורים מחושבות מחדש ולא מתמונת המצב, כדי שיתאימו לשעות שבכרטיסים ולשכר
   const workOptions = { lessonMinutes: LESSON_MINUTES, choirMinutes: choirMinutesMap(all.choirs), marks: day.gapMarks };
   const teacherMinutes = [...new Set(day.lessons.map(taughtBy))]
     .reduce((sum, id) => sum + teacherWorkDay(day.lessons, id, workOptions).total, 0) + day.extras.reduce((sum, e) => sum + (e.minutes ?? 0), 0);
 
+  const closedCount = teachers.filter((t) => t.closedAt).length;
+  // תלמידים בלי מסלול תשלום ביום: אי אפשר לסגור עד שמעדכנים (ביום נעול - לא חויבו)
   const trackOf = (id: number) => maps.student.get(id)?.payment_track;
   const noTrack = (locked
     ? unknownTrackStudents(day.lessons, trackOf).map((id) => ({ id, teacher: day.lessons.find((r) => r.student_id === id)?.teacher_id }))
@@ -181,6 +183,11 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
         <DayBoard
           date={date}
           gapMarks={day.gapMarks}
+          makeups={makeups.requests.map((m) => ({
+            id: m.id, studentId: m.student_id, teacherId: m.teacher_id, missedDate: m.missed_date,
+            missedLabel: m.missed_date ? dayLabel(m.missed_date) : '', notes: m.notes,
+          }))}
+          missingMakeups={makeups.missing}
           missingGaps={day.missingGaps}
           choirMinutes={[...choirMinutesMap(all.choirs)]}
           locked={!!locked}

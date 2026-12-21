@@ -179,6 +179,11 @@ export type DayLesson = {
 };
 /** סימון ידני על חור באמצע היום של מורה (0072). בלי שורה = לפי הכלל (teacherGaps) */
 export type TeacherGapMark = { teacher_id: number; lesson_date: string; start_time: string; paid: boolean };
+/** שיעור להשלמה (0073): תלמיד/ה שהחסיר/ה שיעור אצל מורה ורוצה להשלים. done_date ריק = ממתין/ה */
+export type MakeupRequest = {
+  id: number; student_id: number; teacher_id: number; missed_date: string | null; notes: string;
+  done_date: string | null; created_at: string;
+};
 export type DayClosure = { teacher_id: number; lesson_date: string; closed_at: string };
 /** יום שנסגר סופית לכל המורים */
 export type DayLock = {

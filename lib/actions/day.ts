@@ -7,6 +7,7 @@ import {
 } from '../day';
 import { isLocked, lockDays, LOCK_MISSING, MissingTracks, rebillDay, rebillTeacherDay } from '../dayLock';
 import { hasChoirDays, loadAll } from '../data';
+import { syncMakeups } from '../makeupSync';
 import { createClient } from '../supabase/server';
 import { fullName, type DayClosure, type DayLesson } from '../types';
 import { dbMessage, done, fail, num, oneOf, str } from './util';
@@ -75,8 +76,16 @@ export async function saveDay(fd: FormData) {
   const missing = close ? await missingTracks(db, rows!) : [];
   const { error } = await db.rpc('save_day', { p_teacher: teacherId, p_date: date, p_rows: rows, p_close: close && !missing.length });
   if (error) fail(to, error.code === 'PGRST202' ? 'צריך להריץ את 0039_day_lessons.sql ב-Supabase' : dbMessage(error));
+  // שיעורים להשלמה: מי שנוסף/ה ליום והגיע/ה - הושלם
+  let madeUp = 0;
+  try {
+    madeUp = await syncMakeups(db, teacherId!, date, rows!);
+  } catch (e) {
+    fail(to, `נשמר, אבל השיעורים להשלמה לא עודכנו: ${(e as Error).message}`);
+  }
+  const makeupNote = madeUp ? ` ${madeUp === 1 ? 'שיעור השלמה אחד סומן שהושלם' : `${madeUp} שיעורי השלמה סומנו שהושלמו`}.` : '';
   if (missing.length) fail(to, `נשמר, אבל לא נסגר: אין מסלול תשלום ל${missing.join(', ')}. צריך לעדכן מסלול בכרטיס ואז לסגור`);
-  if (!close) done(to, 'נשמר (היום עדיין פתוח)');
+  if (!close) done(to, `נשמר (היום עדיין פתוח).${makeupNote}`);
 
   // סגירת יום: כל שיעור שהתקיים יורד מהיתרה של התלמיד/ה
   let billed: Awaited<ReturnType<typeof billClosedDays>>;
@@ -85,9 +94,9 @@ export async function saveDay(fd: FormData) {
   } catch (e) {
     fail(to, `היום נסגר, אבל החיובים לא נוצרו: ${(e as Error).message}`);
   }
-  done(to, billed!.unbilled
+  done(to, (billed!.unbilled
     ? `היום נסגר. ${billed!.unbilled} שיעורים לא חויבו כי מסלול התשלום לא ידוע (אפשר לקבוע מסלול ולחייב מחדש בדף התשלומים)`
-    : 'היום נסגר והשיעורים חויבו');
+    : 'היום נסגר והשיעורים חויבו') + makeupNote);
 }
 
 /** ביטול סגירת יום: היום חוזר להיות פתוח לעריכה. השורות שנשמרו נשארות */
