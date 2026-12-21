@@ -1,4 +1,4 @@
-import { addDays, gapMinutes, isClosed, lessonCount, taughtBy, teacherGaps, teacherPaidRows, weekdayOf } from './day';
+import { addDays, gapMinutes, isClosed, lessonCount, taughtBy, taughtMinutes, teacherGaps, teacherPaidRows, weekdayOf } from './day';
 import type { DayLesson, TeacherExtra, TeacherGapMark } from './types';
 
 /** יום ראשון של השבוע של התאריך */
@@ -76,7 +76,7 @@ export function teacherPayroll({ teacherId, month, rows, closures, extras, minWe
   const mine = rows.filter((r) => taughtBy(r) === teacherId);
   const paid = teacherPaidRows(rows.filter((r) => isClosed(r, closures)))
     .filter((r) => taughtBy(r) === teacherId);
-  const minutesOf = (list: DayLesson[]) => lessonCount(list) * lessonMinutes;
+  const minutesOf = (list: DayLesson[]) => taughtMinutes(list, lessonMinutes, choirMinutes);
 
   // חורים רק בימים שכל השיעורים של המורה בהם נסגרו. מחושבים מכל השורות, כדי ששיעור בכרטיס פתוח לא ייראה כחור
   const gaps = teacherGaps(rows, teacherId, { lessonMinutes, choirMinutes, marks: gapMarks })

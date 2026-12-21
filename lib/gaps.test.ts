@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gapMinutes, teacherDays, teacherGaps } from './day';
+import { gapMinutes, teacherDays, teacherGaps, teacherWorkDay } from './day';
 import { teacherPayroll } from './payroll';
 import type { DayLesson, TeacherExtra } from './types';
 
@@ -51,5 +51,22 @@ describe('חור באמצע היום', () => {
     expect(teacherPayroll({ ...base, extras: [], closures: [] }).totalMinutes).toBe(0);
     expect(teacherDays(rows, 1, closures, 30, opts)[0]).toMatchObject({ held: 2, minutes: 90, gapMinutes: 30 });
     expect(gapMinutes(teacherGaps(rows, 1, opts))).toBe(30);
+  });
+  it('שעות היום: מתי התחיל, מתי סיים וסך הכול', () => {
+    const rows = [row('16:15', { attendance: 'excused' }), row('16:45'), row('17:45'), row('18:15', { attendance: 'absent' }), row('18:45', { attendance: 'cancelled' })];
+    expect(teacherWorkDay(rows, 1, opts, 20)).toEqual({ from: '16:45', to: '18:45', lessonMinutes: 90, gapMinutes: 30, extraMinutes: 20, total: 140 });
+    expect(teacherWorkDay([row('16:15', { attendance: 'cancelled' })], 1, opts)).toMatchObject({ from: null, to: null, total: 0 });
+    // מילוי מקום אצל מורה אחר/ת נכלל ביום של מי שלימד/ה
+    expect(teacherWorkDay([row('16:15'), row('16:45', { teacher_id: 3, substitute_id: 1 })], 1, opts)).toMatchObject({ from: '16:15', to: '17:15', total: 60 });
+  });
+  it('מקהלה נספרת למורה פעם אחת, לפי האורך המלא שלה, בסגירת יום ובשכר', () => {
+    const rows = [row('18:30', { choir_id: 7 }), row('18:30', { choir_id: 7, attendance: 'absent' }), row('19:30')];
+    expect(teacherWorkDay(rows, 1, opts)).toMatchObject({ from: '18:30', to: '20:00', total: 90 });
+    const closures = [{ teacher_id: 1, lesson_date: D }];
+    expect(teacherPayroll({
+      teacherId: 1, month: '2026-12', rows, closures, extras: [], minWeeklyHours: null, rate: 100, today: '2027-01-10', lessonMinutes: 30,
+      isActiveWeek: () => true, choirMinutes: opts.choirMinutes,
+    })).toMatchObject({ totalMinutes: 90, amount: 150 });
+    expect(teacherDays(rows, 1, closures, 30, opts)[0]).toMatchObject({ held: 2, minutes: 90 });
   });
 });

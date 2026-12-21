@@ -97,7 +97,7 @@ export function TeacherHistory({ all, history, teacherId, month }: {
             <div className="stat"><div className="stat-num">{held}</div><div className="stat-label">שיעורים שהמורה היה/תה בהם</div></div>
             <div className="stat stat-pending"><div className="stat-num">{openDays}</div><div className="stat-label">ימים שעוד לא נסגרו (לא נספרו)</div></div>
           </div>
-          <p className="muted">שעות = שיעורים שהתלמיד/ה הגיע/ה או לא הגיע/ה בלי הודעה, {LESSON_MINUTES} דק׳ לשיעור. חור באמצע היום נספר. ביטול של המורה לא נספר, וביטול מראש נספר רק באמצע היום.</p>
+          <p className="muted">שעות = שיעורים שהתלמיד/ה הגיע/ה או לא הגיע/ה בלי הודעה, {LESSON_MINUTES} דק׳ לשיעור (מקהלה לפי האורך המלא שלה). חור באמצע היום נספר. ביטול של המורה לא נספר, וביטול מראש נספר רק באמצע היום.</p>
           <div className="table-wrap">
             <table className="day-table">
               <thead><tr><th>יום</th><th>שעות</th><th>שיעורים</th><th>מילוי מקום</th><th>פירוט</th></tr></thead>

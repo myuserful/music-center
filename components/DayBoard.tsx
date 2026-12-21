@@ -6,7 +6,7 @@ import { ConfirmButton } from './ConfirmButton';
 import {
   ATTENDANCE_LABELS, ATTENDANCES, LESSON_MINUTES, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS, STATUS_LABELS, type PaymentTrack, type Status,
 } from '@/lib/constants';
-import { dayLabel, gapMinutes, GAP_MAX_MINUTES, taughtBy, teacherGaps, teacherPaidByRule, unknownTrackStudents, type DayRow } from '@/lib/day';
+import { dayLabel, gapMinutes, GAP_MAX_MINUTES, hoursLabel, taughtBy, teacherGaps, teacherPaidByRule, teacherWorkDay, unknownTrackStudents, type DayRow } from '@/lib/day';
 import type { TeacherGapMark } from '@/lib/types';
 import { fmt, TIME_OPTIONS, toMin } from '@/lib/time';
 
@@ -103,7 +103,7 @@ function TeacherDay({
   const setPaid = (r: Row, v: boolean) => update(r.key, { teacher_paid: v === ruleFor(r) ? null : v });
 
   // חורים באמצע היום, לפי מה שבמסך. בכרטיס של מילוי מקום: החורים של ממלא/ת המקום
-  const gapRow = (teacher: number) => (r: DayRow) => ({ ...r, teacher_id: teacher, lesson_date: date });
+  const gapRow = (teacher: number) => (r: DayRow) => ({ ...r, id: 0, teacher_id: teacher, lesson_date: date });
   const ownRows = rows.map(gapRow(t.id));
   const gapRows = [...ownRows, ...others.flatMap((x) => x.rows.map(gapRow(x.id)))];
   const gaps = [...new Set(ownRows.map(taughtBy))].flatMap((who) => teacherGaps(gapRows, who, gapOptions).map((g) => ({ ...g, who })));
@@ -121,6 +121,11 @@ function TeacherDay({
     const known = [...s.lessons.map((l) => l.instrument_id), ...s.requested];
     const instrument = lesson?.instrument_id ?? known.find((i) => t.instrumentIds.includes(i)) ?? t.instrumentIds[0] ?? known[0] ?? null;
     const times = rows.map((r) => r.start_time).filter(Boolean).map((x) => toMin(x!));
+  // שעות העבודה של היום, לפי מה שבמסך: המורה, ומי שממלא/ת מקום בכרטיס הזה
+  const work = [...new Set([...(t.extras.length ? [t.id] : []), ...ownRows.map(taughtBy)])].map((who) => ({
+    who, ...teacherWorkDay(gapRows, who, gapOptions, (who === t.id ? t : others.find((x) => x.id === who))?.extras.reduce((n, e) => n + e.minutes, 0) ?? 0),
+  }));
+
     const start = times.length ? fmt(Math.max(...times) + 30) : t.firstTime;
     setRows((rs) => [...rs, {
       key: nextKey++, lesson_id: lesson?.id ?? null, student_id: s.id, instrument_id: instrument,
@@ -228,6 +233,21 @@ function TeacherDay({
           {!locked && (
             <form action={reopenDay} className="form-foot">
               <input type="hidden" name="date" value={date} />
+      {work.map((w) => (
+        <div key={w.who} className="day-work no-print">
+          {w.who !== t.id && <span>{subName(w.who)} (מילוי מקום):</span>}
+          {w.from ? <span>{w.who === t.id && 'עבד/ה '}מ-<strong>{w.from}</strong> עד <strong>{w.to}</strong></span>
+            : !w.total && <span>אין שעות עבודה ביום הזה</span>}
+          {w.total > 0 && <span className="day-work-total">סה&quot;כ <strong>{hoursLabel(w.total)}</strong> שעות</span>}
+          {(w.gapMinutes > 0 || w.extraMinutes > 0) && (
+            <span className="muted">
+              {[`שיעורים ${hoursLabel(w.lessonMinutes)}`, w.gapMinutes > 0 && `חור ${hoursLabel(w.gapMinutes)}`, w.extraMinutes > 0 && `תוספת ${hoursLabel(w.extraMinutes)}`]
+                .filter(Boolean).join(' + ')}
+            </span>
+          )}
+        </div>
+      ))}
+
               <input type="hidden" name="teacher_id" value={t.id} />
               <ConfirmButton className="btn btn-xs btn-danger" message={`לבטל את סגירת היום של ${t.name}? השיעורים שנשמרו נשארים, והיום חוזר להיות פתוח לעריכה`}>
                 ביטול סגירת יום

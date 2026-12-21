@@ -86,7 +86,7 @@ async function snapshot(db: DB, date: string, unbilled: number): Promise<DayStat
   const options = { lessonMinutes: LESSON_MINUTES, choirMinutes: choirMinutesMap(choirs.data as Choir[]), marks: (await gapMarks).marks };
   const gaps = [...new Set(rows.map(taughtBy))].reduce((n, id) => n + gapMinutes(teacherGaps(rows, id, options)), 0);
   return dayStats(rows, extras.data as Pick<TeacherExtra, 'minutes'>[],
-    charges.data as { amount: number }[], unbilled, LESSON_MINUTES, gaps);
+    charges.data as { amount: number }[], unbilled, LESSON_MINUTES, gaps, options.choirMinutes);
 }
 
 /**

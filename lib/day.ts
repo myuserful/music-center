@@ -229,6 +229,7 @@ export function dayStats(
   rows: DayLesson[], extras: Pick<TeacherExtra, 'minutes'>[], charges: { amount: number }[], unbilled: number, lessonMinutes: number,
   /** חורים באמצע היום שמשולמים למורים */
   gapMinutes = 0,
+  choirMinutes: Map<number, number> = new Map(),
 ): DayStats {
   const count = (a: Attendance) => rows.filter((r) => r.attendance === a).length;
   const extraMinutes = extras.reduce((n, e) => n + Number(e.minutes ?? 0), 0);
@@ -240,7 +241,7 @@ export function dayStats(
     substitutes: rows.filter((r) => r.substitute_id).length,
     added: rows.filter((r) => !r.lesson_id).length,
     moved: rows.filter((r) => r.moved_from).length,
-    teacherMinutes: lessonCount(teacherPaidRows(rows)) * lessonMinutes + extraMinutes + gapMinutes,
+    teacherMinutes: taughtMinutes(teacherPaidRows(rows), lessonMinutes, choirMinutes) + extraMinutes + gapMinutes,
     extraMinutes,
     charged: Math.round(charges.reduce((n, c) => n + Number(c.amount), 0)),
     unbilled,
@@ -299,7 +300,7 @@ export function teacherGaps(rows: GapRow[], teacherId: number, o: GapOptions): T
     const day = mine.filter((r) => r.lesson_date === date).map((r) => {
       const start = toMin(r.start_time!);
       return {
-        start, end: start + (r.choir_id ? o.choirMinutes.get(r.choir_id) ?? 60 : o.lessonMinutes),
+        start, end: start + (r.choir_id ? choirLength(r.choir_id, o.choirMinutes) : o.lessonMinutes),
         there: taughtBy(r) === teacherId && held(r.attendance),
       };
     }).sort((a, b) => a.start - b.start);
@@ -359,6 +360,39 @@ export function lessonCount(rows: DayLesson[]): number {
   return rows.filter((r) => !r.pair && !r.choir_id).length + pairs.size + choirs.size;
 }
 
+/** אורך מפגש של מקהלה שכבר לא קיימת במערכת */
+const CHOIR_DEFAULT_MINUTES = 60;
+const choirLength = (choirId: number, choirMinutes: Map<number, number>) => choirMinutes.get(choirId) ?? CHOIR_DEFAULT_MINUTES;
+
+/** דקות ההוראה של השורות: שיעור (או זוג) לפי lessonMinutes, ומפגש מקהלה פעם אחת לפי האורך המלא שלו */
+export function taughtMinutes(rows: DayLesson[], lessonMinutes: number, choirMinutes: Map<number, number>): number {
+  const sessions = new Map(rows.filter((r) => r.choir_id).map((r) => [`${taughtBy(r)}:${r.lesson_date}:${r.choir_id}`, r.choir_id!]));
+  return lessonCount(rows.filter((r) => !r.choir_id)) * lessonMinutes
+    + [...sessions.values()].reduce((n, id) => n + choirLength(id, choirMinutes), 0);
+}
+
+/** שעות העבודה של מורה ביום אחד. from / to = null: אין שיעור משולם עם שעה */
+export type WorkDay = {
+  from: string | null; to: string | null; lessonMinutes: number; gapMinutes: number; extraMinutes: number; total: number;
+};
+
+/**
+ * כמה המורה עבד/ה ביום: משעת השיעור המשולם הראשון עד סוף האחרון, וסך השעות לשכר (אותו חישוב כמו בדף השכר).
+ * rows: כל השורות של היום, של כל המורים (כדי לכלול מילוי מקום אצל מורה אחר/ת)
+ */
+export function teacherWorkDay(rows: DayLesson[], teacherId: number, o: GapOptions, extraMinutes = 0): WorkDay {
+  const paid = teacherPaidRows(rows).filter((r) => taughtBy(r) === teacherId);
+  const timed = paid.filter((r) => r.start_time);
+  const length = (r: DayLesson) => (r.choir_id ? choirLength(r.choir_id, o.choirMinutes) : o.lessonMinutes);
+  const lessonMinutes = taughtMinutes(paid, o.lessonMinutes, o.choirMinutes);
+  const gap = gapMinutes(teacherGaps(rows, teacherId, o));
+  return {
+    from: timed.length ? fmt(Math.min(...timed.map((r) => toMin(r.start_time!)))) : null,
+    to: timed.length ? fmt(Math.max(...timed.map((r) => toMin(r.start_time!) + length(r)))) : null,
+    lessonMinutes, gapMinutes: gap, extraMinutes, total: lessonMinutes + gap + extraMinutes,
+  };
+}
+
 /** היסטוריית ימים של מורה, מהחדש לישן */
 export function teacherDays(
   rows: DayLesson[], teacherId: number, closures: { teacher_id: number; lesson_date: string }[], lessonMinutes: number,
@@ -371,10 +405,11 @@ export function teacherDays(
     const lessons = ofDay.filter((r) => taughtBy(r) === teacherId)
       .sort((a, b) => (a.start_time ?? '99').localeCompare(b.start_time ?? '99'));
     const paid = new Set(teacherPaidRows(ofDay).map((r) => r.id));
-    const held = lessonCount(lessons.filter((r) => paid.has(r.id)));
+    const paidLessons = lessons.filter((r) => paid.has(r.id));
+    const held = lessonCount(paidLessons);
     const gap = gapMinutes(gaps.filter((g) => g.date === date));
     return {
-      date, lessons, held, minutes: held * lessonMinutes + gap, gapMinutes: gap,
+      date, lessons, held, minutes: taughtMinutes(paidLessons, lessonMinutes, gapOptions?.choirMinutes ?? new Map()) + gap, gapMinutes: gap,
       closed: lessons.every((r) => isClosed(r, closures)),
       substituteFor: [...new Set(lessons.filter((r) => r.teacher_id !== teacherId).map((r) => r.teacher_id))],
       replaced: ofDay.filter((r) => r.teacher_id === teacherId && r.substitute_id && r.substitute_id !== teacherId),

@@ -3,10 +3,10 @@ import { DayBoard, type DayTeacher, type DayStudent } from '@/components/DayBoar
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { Empty, Flash, one, PageHead, type SP } from '@/components/ui';
 import { lockWholeDay, setDayTracks, unlockDay } from '@/lib/actions/day';
-import { DAYS, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS } from '@/lib/constants';
+import { LESSON_MINUTES, DAYS, PAYMENT_TRACK_LABELS, PAYMENT_TRACKS } from '@/lib/constants';
 import {
   addDays, choirMinutesMap, choirSlots, dayLabel, dayRows, dayTeacherIds, dmy, hoursLabel, israelToday, mobilePhone, scheduledRows,
-  unknownTrackStudents, validDate, weekdayOf,
+  taughtBy, teacherWorkDay, unknownTrackStudents, validDate, weekdayOf,
 } from '@/lib/day';
 import { autoLockOverdue } from '@/lib/dayLock';
 import { loadAll, loadDay } from '@/lib/data';
@@ -71,6 +71,11 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
 
   const closedCount = teachers.filter((t) => t.closedAt).length;
   // תלמידים בלי מסלול תשלום ביום: אי אפשר לסגור עד שמעדכנים (ביום נעול - לא חויבו)
+  // שעות המורים מחושבות מחדש ולא מתמונת המצב, כדי שיתאימו לשעות שבכרטיסים ולשכר
+  const workOptions = { lessonMinutes: LESSON_MINUTES, choirMinutes: choirMinutesMap(all.choirs), marks: day.gapMarks };
+  const teacherMinutes = [...new Set(day.lessons.map(taughtBy))]
+    .reduce((sum, id) => sum + teacherWorkDay(day.lessons, id, workOptions).total, 0) + day.extras.reduce((sum, e) => sum + (e.minutes ?? 0), 0);
+
   const trackOf = (id: number) => maps.student.get(id)?.payment_track;
   const noTrack = (locked
     ? unknownTrackStudents(day.lessons, trackOf).map((id) => ({ id, teacher: day.lessons.find((r) => r.student_id === id)?.teacher_id }))
@@ -148,7 +153,7 @@ export default async function DailyPage({ searchParams }: { searchParams: SP }) 
         </div>
       )}
       {locked && (
-        <DaySummary lock={locked} noTrack={noTrack} />
+        <DaySummary lock={locked} noTrack={noTrack} teacherMinutes={teacherMinutes} />
       )}
       {!locked && !day.missingTables && noTrack.length > 0 && (
         <TrackForm date={date} students={noTrack} button="עדכון מסלול תשלום">
@@ -234,7 +239,7 @@ function TrackForm({ date, students, button, children }: {
 }
 
 /** מה היה ביום שנסגר סופית (תמונת המצב מרגע הסגירה) */
-function DaySummary({ lock, noTrack }: { lock: DayLock; noTrack: NoTrack[] }) {
+function DaySummary({ lock, noTrack, teacherMinutes }: { lock: DayLock; noTrack: NoTrack[]; teacherMinutes: number }) {
   const s = lock.stats;
   const n = (v: number | undefined) => v ?? 0;
   const when = new Date(lock.locked_at).toLocaleString('he-IL', {
@@ -246,7 +251,7 @@ function DaySummary({ lock, noTrack }: { lock: DayLock; noTrack: NoTrack[] }) {
     { label: 'ביטלו מראש', value: n(s.excused), tone: 'stat-pending' },
     { label: 'המורה ביטל/ה', value: n(s.cancelled), tone: 'stat-pending' },
     { label: 'מורים', value: n(s.teachers), tone: 'stat-undecided' },
-    { label: 'שעות למורים (כולל תוספות)', value: hoursLabel(n(s.teacherMinutes)), tone: 'stat-undecided' },
+    { label: 'שעות למורים (כולל תוספות)', value: hoursLabel(teacherMinutes), tone: 'stat-undecided' },
     { label: 'חויב בסך הכול', value: `${n(s.charged).toLocaleString('he-IL')} ₪`, tone: 'stat-free' },
     { label: 'נוכחות', value: n(s.lessons) ? `${Math.round((n(s.present) / n(s.lessons)) * 100)}%` : '—', tone: 'stat-free' },
   ];
