@@ -35,6 +35,8 @@ export type BoardTeacher = {
 
 export type BoardStudent = {
   id: number; name: string; age: string; status: string; undecided: boolean;
+  /** ברשימת המתנה, ולמה ממתינים */
+  waiting: boolean; waitingReason: string;
   /** הכלים המבוקשים (עד שניים); instrument - השמות שלהם לתצוגה */
   instrumentIds: number[]; instrument: string; branchId: number | null; branch: string; language: string;
   gender: 'boy' | 'girl' | null;
@@ -61,7 +63,8 @@ export function AssignBoard({
   const router = useRouter();
   const [selected, setSelected] = useState<number[]>(initialSelected);
   const [query, setQuery] = useState('');
-  const [onlyUnassigned, setOnlyUnassigned] = useState(true);
+  // אילו תלמידים מוצגים ברשימה
+  const [show, setShow] = useState<'unassigned' | 'unassigned_waiting' | 'waiting' | 'all'>('unassigned');
   const [fBranch, setFBranch] = useState('');
   const [fGender, setFGender] = useState('');
   const [fInstrument, setFInstrument] = useState('');
@@ -104,8 +107,9 @@ export function AssignBoard({
   }, [students]);
   const filtersOn = !!(fBranch || fGender || fInstrument || fLanguage || query);
 
+  const waitingCount = students.filter((s) => s.waiting).length;
   const visibleStudents = students.filter((s) =>
-    (!onlyUnassigned || s.unassigned) &&
+    (show === 'all' || (show === 'waiting' ? s.waiting : s.unassigned || (show === 'unassigned_waiting' && s.waiting))) &&
     (!fBranch || String(s.branchId) === fBranch) &&
     (!fGender || s.gender === fGender) &&
     (!fInstrument || s.instrumentIds.some((i) => String(i) === fInstrument)) &&
@@ -263,10 +267,12 @@ export function AssignBoard({
       <aside className="assign-students card">
         <div className="assign-students-head">
           <input placeholder="חיפוש תלמיד/ה, כלי, הערה..." value={query} onChange={(e) => setQuery(e.target.value)} />
-          <label className="check">
-            <input type="checkbox" checked={onlyUnassigned} onChange={(e) => setOnlyUnassigned(e.target.checked)} />
-            רק ללא שיבוץ
-          </label>
+          <select value={show} onChange={(e) => setShow(e.target.value as typeof show)} aria-label="אילו תלמידים להציג">
+            <option value="unassigned">רק ללא שיבוץ</option>
+            <option value="unassigned_waiting">ללא שיבוץ + רשימת המתנה</option>
+            <option value="waiting">רק רשימת המתנה ({waitingCount})</option>
+            <option value="all">כל התלמידים</option>
+          </select>
           <div className="assign-filters">
             <select value={fBranch} onChange={(e) => setFBranch(e.target.value)} aria-label="סניף">
               <option value="">כל הסניפים</option>
@@ -300,7 +306,7 @@ export function AssignBoard({
           {visibleStudents.map((s) => (
             <div
               key={s.id}
-              className={`student-card${picked?.id === s.id ? ' picked' : ''}${s.undecided ? ' undecided' : ''}`}
+              className={`student-card${picked?.id === s.id ? ' picked' : ''}${s.undecided ? ' undecided' : ''}${s.waiting ? ' waiting' : ''}`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData('text/plain', `s:${s.id}`);
@@ -323,8 +329,10 @@ export function AssignBoard({
                 {s.branch && <span className="chip chip-plain">{s.branch}</span>}
                 {s.language && s.language !== 'עברית' && <span className="chip chip-plain">{s.language}</span>}
                 {s.undecided && <span className="badge badge-student-undecided">{s.status}</span>}
+                {s.waiting && <span className="badge badge-student-waiting">⏳ {s.status}</span>}
                 {s.lessons > 0 && <span className="badge badge-muted">{s.lessons} שיעורים</span>}
               </div>
+              {s.waiting && s.waitingReason && <div className="student-card-note">⏳ ממתין/ה: {s.waitingReason}</div>}
               {s.preferred && <div className="student-card-note">⏰ {s.preferred}</div>}
               {s.notes && <div className="student-card-note">{s.notes}</div>}
             </div>

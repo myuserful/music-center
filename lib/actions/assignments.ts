@@ -64,6 +64,17 @@ async function pickRoom(
   return null;
 }
 
+/**
+ * תלמיד/ה מרשימת ההמתנה ששובץ/ה (שיעור או מקהלה) עובר/ת ל"פעיל/ה". מחזיר תוספת להודעה.
+ * אם העדכון נכשל - השיבוץ עצמו כבר נשמר, ורק מציינים את זה
+ */
+async function leaveWaiting(db: Awaited<ReturnType<typeof createClient>>, studentId: number): Promise<string> {
+  const { data, error } = await db.from('students').update({ status: 'active' })
+    .eq('id', studentId).eq('status', 'waiting').select('id');
+  if (error) return `. לא הצלחתי להעביר מרשימת ההמתנה לפעיל/ה: ${dbMessage(error)}`;
+  return data?.length ? '. עבר/ה מרשימת ההמתנה לפעיל/ה' : '';
+}
+
 /** שיבוץ מהיר מלוח הגרירה: תלמיד/ה + מורה + יום + שעה. */
 export async function quickAssign(input: {
   student_id: number; teacher_id: number; instrument_id: number; weekday: number; start_time: string;
@@ -80,7 +91,7 @@ export async function quickAssign(input: {
 
   const { error } = await db.from('lessons').insert(row);
   if (error) return { ok: false, error: dbMessage(error) };
-  return { ok: true, message: 'השיעור שובץ (ממתין לאישור הורים)' };
+  return { ok: true, message: `השיעור שובץ (ממתין לאישור הורים)${await leaveWaiting(db, input.student_id)}` };
 }
 
 /** הזזת שיעור בלוח הגרירה: לשעה אחרת ו/או למורה אחר/ת. הסטטוס נשמר, החדר נבחר מחדש. */
@@ -115,7 +126,7 @@ export async function quickAssignHome(input: {
   if (err) return { ok: false, error: err };
   const { error } = await db.from('lessons').insert({ ...homeRow(input.home_slot), ...input, status: 'pending', notes: '' });
   if (error) return { ok: false, error: dbMessage(error) };
-  return { ok: true, message: 'שובץ/ה ללימוד בבית המורה (ממתין לאישור הורים)' };
+  return { ok: true, message: `שובץ/ה ללימוד בבית המורה (ממתין לאישור הורים)${await leaveWaiting(db, input.student_id)}` };
 }
 
 /** העברת שיעור ללימוד בבית המורה (או למשבצת בית אחרת). הסטטוס נשמר. */
@@ -151,7 +162,7 @@ export async function quickEnroll(choirId: number, studentId: number): Promise<Q
   if (err) return { ok: false, error: err };
   const { error } = await db.from('choir_enrollments').insert({ choir_id: choirId, student_id: studentId, status: 'pending' });
   if (error) return { ok: false, error: error.code === '23505' ? 'התלמיד/ה כבר רשום/ה למקהלה הזו' : dbMessage(error) };
-  return { ok: true, message: 'נרשם/ה למקהלה (ממתין לאישור הורים)' };
+  return { ok: true, message: `נרשם/ה למקהלה (ממתין לאישור הורים)${await leaveWaiting(db, studentId)}` };
 }
 
 /** מחיקת שיעור מלוח הגרירה (בלי מעבר עמוד) */
@@ -203,7 +214,7 @@ export async function saveLesson(fd: FormData) {
     ? await db.from('lessons').update(row).eq('id', id)
     : await db.from('lessons').insert(row);
   if (error) fail(here, dbMessage(error));
-  done(str(fd, 'after') || `/students/${row.student_id}`, 'השיעור נשמר');
+  done(str(fd, 'after') || `/students/${row.student_id}`, `השיעור נשמר${id ? '' : await leaveWaiting(db, row.student_id!)}`);
 }
 
 async function saveHomeLesson(
@@ -227,7 +238,7 @@ async function saveHomeLesson(
     ? await db.from('lessons').update(row).eq('id', id)
     : await db.from('lessons').insert(row);
   if (error) fail(here, dbMessage(error));
-  done(str(fd, 'after') || `/students/${row.student_id}`, 'השיעור נשמר');
+  done(str(fd, 'after') || `/students/${row.student_id}`, `השיעור נשמר${id ? '' : await leaveWaiting(db, row.student_id!)}`);
 }
 
 /**
@@ -334,7 +345,7 @@ export async function addEnrollment(fd: FormData) {
   const { error } = await db.from('choir_enrollments')
     .insert({ choir_id: choirId, student_id: studentId, status: status(fd) });
   if (error) fail(back, error.code === '23505' ? 'התלמיד/ה כבר רשום/ה למקהלה הזו' : dbMessage(error));
-  done(back, 'נרשם/ה למקהלה');
+  done(back, `נרשם/ה למקהלה${await leaveWaiting(db, studentId!)}`);
 }
 
 export async function setEnrollmentStatus(fd: FormData) {

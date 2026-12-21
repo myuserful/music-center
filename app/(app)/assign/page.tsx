@@ -58,6 +58,8 @@ export default async function AssignPage({ searchParams }: { searchParams: SP })
     age: ageLabel(s.birth_date, s.birth_date_approx),
     status: STUDENT_STATUS_LABELS[s.status],
     undecided: s.status === 'undecided',
+    waiting: s.status === 'waiting',
+    waitingReason: s.waiting_reason ?? '',
     instrumentIds: requestedInstrumentIds(s),
     instrument: requestedInstrumentIds(s).map((i) => maps.instrument.get(i)?.name ?? '').filter(Boolean).join(' · '),
     branchId: s.branch_id,
