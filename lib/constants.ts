@@ -43,6 +43,29 @@ export const LANGUAGES = ['עברית', 'אידיש', 'אנגלית', 'צרפת�
 
 export type StudentStatus ='active' | 'undecided' | 'waiting' | 'inactive';
 export const STUDENT_STATUSES: StudentStatus[] = ['active', 'undecided', 'waiting', 'inactive'];
+/** למה תלמיד/ה הפסיק/ה (students.inactive_reason) */
+export const INACTIVE_REASON_LABELS = {
+  not_suitable: 'לא מתאים לילד/ה',
+  lost_interest: 'איבד/ה עניין, לא רוצה להמשיך',
+  teacher: 'לא הסתדר/ה עם המורה',
+  schedule: 'היום או השעה לא מתאימים',
+  price: 'המחיר',
+  health_fund: 'בעיה מול קופת החולים (זכאות, החזר, התחייבות)',
+  distance: 'מרחק, הסעות או מעבר דירה',
+  load: 'עומס בלימודים או בחוגים אחרים',
+  other_place: 'עבר/ה ללמוד במקום אחר',
+  personal: 'סיבה אישית או משפחתית',
+  trial: 'לא המשיך/ה אחרי שיעור ניסיון',
+  by_us: 'הופסק על ידינו (חוב, חיסורים)',
+  no_contact: 'לא עונים, אין קשר עם ההורים',
+  other: 'סיבה אחרת',
+} as const;
+export type InactiveReason = keyof typeof INACTIVE_REASON_LABELS;
+export const INACTIVE_REASONS = Object.keys(INACTIVE_REASON_LABELS) as InactiveReason[];
+/** הסיבה לתצוגה: מהרשימה, עם הפירוט */
+export const inactiveText = (s: { inactive_reason?: string; inactive_note?: string }) =>
+  [INACTIVE_REASON_LABELS[s.inactive_reason as InactiveReason], s.inactive_note].filter(Boolean).join(': ');
+
 export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   active: 'פעיל/ה',
   undecided: 'מתלבט/ת',

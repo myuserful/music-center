@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Empty, Flash, PageHead, StatusBadge, type SP } from '@/components/ui';
 import {
-  DAYS, DEFAULT_LANGUAGE, GENDER_LABELS, HEALTH_FUND_LABELS, STUDENT_STATUS_LABELS, STUDENT_STATUSES, type Gender, type HealthFund, type StudentStatus,
+  DAYS, DEFAULT_LANGUAGE, GENDER_LABELS, HEALTH_FUND_LABELS, inactiveText, STUDENT_STATUS_LABELS, STUDENT_STATUSES, type Gender, type HealthFund, type StudentStatus,
 } from '@/lib/constants';
 import { shekel } from '@/lib/billing';
 import { loadAll, loadBilling } from '@/lib/data';
@@ -140,6 +140,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: SP 
                     <td>
                       <span className={`badge badge-student-${s.status}`}>{STUDENT_STATUS_LABELS[s.status]}</span>
                       {s.status === 'waiting' && s.waiting_reason && <div className="muted waiting-reason">{s.waiting_reason}</div>}
+                      {s.status === 'inactive' && inactiveText(s) && <div className="muted waiting-reason">{inactiveText(s)}</div>}
                     </td>
                     <td title={s.birth_date_approx ? 'גיל משוער' : undefined}>{ageLabel(s.birth_date, s.birth_date_approx)}</td>
                     <td>{s.school}</td>

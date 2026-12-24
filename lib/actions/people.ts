@@ -1,7 +1,7 @@
 'use server';
 
 import {
-  COMMITMENT_FUNDS, DEFAULT_LANGUAGE, fundTrack, GENDER_LABELS, LESSON_MINUTES, HEALTH_FUND_LABELS, INTEREST_LABELS, PAYMENT_TRACKS, STUDENT_STATUSES,
+  COMMITMENT_FUNDS, DEFAULT_LANGUAGE, fundTrack, GENDER_LABELS, INACTIVE_REASONS, LESSON_MINUTES, HEALTH_FUND_LABELS, INTEREST_LABELS, PAYMENT_TRACKS, STUDENT_STATUSES,
   TEACHER_GENDER_LABELS,
   type CommitmentFund, type Gender, type HealthFund, type Interest, type TeacherGender,
 } from '../constants';
@@ -270,6 +270,9 @@ export async function saveStudent(fd: FormData) {
   if (!row.health_fund) row.health_plan = '';
   // למה ממתינים: נשמר רק כשהשדה מוצג (סטטוס רשימת המתנה), אחרת נשאר מה שהיה
   const waiting = row.status === 'waiting' ? { waiting_reason: str(fd, 'waiting_reason') } : {};
+  // למה הפסיק/ה: השדות מוצגים רק בסטטוס לא פעיל/ה (ואחרי 0076)
+  const inactive = row.status === 'inactive' && fd.get('inactive_field')
+    ? { inactive_reason: oneOf(str(fd, 'inactive_reason'), INACTIVE_REASONS) ?? '', inactive_note: str(fd, 'inactive_note') } : {};
   // המסלול לפי הקופה כשעוד לא נקבע: פרטי, או פיקדון בקופות האחרות. במכבי צריך לבחור אחת משתי האפשרויות
   if (row.payment_track === 'unknown' && row.health_fund === 'private') row.payment_track = 'private';
   if (row.payment_track === 'unknown' && COMMITMENT_FUNDS.includes(row.health_fund as CommitmentFund)) row.payment_track = fundTrack(row.health_fund as CommitmentFund);
@@ -295,8 +298,11 @@ export async function saveStudent(fd: FormData) {
 
   if (id) {
     // מה היה לפני השמירה: רק מה ששונה עובר לאחים
-    const { data: before } = await db.from('students').select('family_id, email, no_email, contract_signed, card_on_file').eq('id', id).maybeSingle();
-    const { error } = await db.from('students').update({ ...save, ...waiting, ...sibling }).eq('id', id);
+    const { data: before } = await db.from('students').select('family_id, email, no_email, contract_signed, card_on_file, status').eq('id', id).maybeSingle();
+    // התאריך נרשם ביום שבו הסטטוס השתנה ללא פעיל/ה
+    const stopped = fd.get('inactive_field') && row.status === 'inactive' && before && before.status !== 'inactive'
+      ? { inactive_on: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) } : {};
+    const { error } = await db.from('students').update({ ...save, ...waiting, ...inactive, ...stopped, ...sibling }).eq('id', id);
     if (error?.code === 'PGRST204') {
       const { error: e } = await db.from('students').update({ ...without(save), ...waiting }).eq('id', id);
       if (e) fail(here, dbMessage(e));

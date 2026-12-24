@@ -982,6 +982,13 @@ a.link-chip:hover { text-decoration: underline; }
 .receipt-mail .btn { align-self: flex-start; }
 .receipt-originals { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--line); }
 
+.deactivate-dialog { width: min(440px, calc(100vw - 32px)); text-align: start; white-space: normal; }
+.deactivate-dialog form, .deactivate-dialog label:not(.check) { display: flex; flex-direction: column; }
+.deactivate-dialog form { gap: 14px; }
+.deactivate-dialog label:not(.check) { gap: 4px; }
+.deactivate-dialog p, .deactivate-dialog h3, .deactivate-dialog .flash { margin: 0; }
+.deactivate-dialog ul { margin: 6px 0 0; padding-inline-start: 34px; }
+
 /* לימוד בבית המורה: משבצות ממוספרות מתחת ללוח של המורה */
 .home-strip { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #cfcbe3; }
 .home-strip-title { font-size: 0.8rem; font-weight: 600; color: var(--muted); padding-top: 6px; white-space: nowrap; }

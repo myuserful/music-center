@@ -4,6 +4,7 @@ import {
   deleteEnrollment, deleteLesson, setEnrollmentStatus, setLessonStatus,
 } from '@/lib/actions/assignments';
 import { DAYS, STATUS_LABELS, STATUSES, type Status } from '@/lib/constants';
+import { DeactivateButton } from '@/components/DeactivateButton';
 import { loadAll } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
 import { hhmm } from '@/lib/time';
@@ -85,7 +86,9 @@ export default async function TrackingPage({ searchParams }: { searchParams: SP 
                       <td><Link href={`/lessons/${l.id}`}>{lessonWhen(l)}</Link><br /><span className="muted">{l.at_home ? 'בבית המורה' : all.roomLabel(l.room_id)}</span></td>
                       <td>{phone(l.student_id)}</td>
                       <td><StatusBadge status={l.status} /></td>
-                      <td><StatusActions id={l.id} status={l.status} back={back} setAction={setLessonStatus} deleteAction={deleteLesson} /></td>
+                      <td><StatusActions id={l.id} status={l.status} back={back} setAction={setLessonStatus} deleteAction={deleteLesson}>
+                        <DeactivateButton lessonId={l.id} student={fullName(maps.student.get(l.student_id))} others={all.otherAssignments(l.student_id, l.id)} back={back} />
+                      </StatusActions></td>
                     </tr>
                   ))}
                 </tbody>

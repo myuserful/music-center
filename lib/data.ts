@@ -3,7 +3,7 @@ import { freeSlots, type Busy } from './availability';
 import { DAYS, LESSON_MINUTES } from './constants';
 import { toMin } from './time';
 import type { DB } from './supabase/server';
-import { isTimed } from './types';
+import { isTimed, lessonWhen } from './types';
 import type {
   BillingSettings, Branch, Charge, Choir, Contact, DayClosure, DayLesson, DayLock, Enrollment, FundCommitment, Instrument, Receipt, ReceiptCertificate, TeacherExtra, TeacherPayroll, Lesson, Payment, Room, Student,
   Teacher, TeacherHours, TeacherGapMark, MakeupRequest,
@@ -142,7 +142,14 @@ export async function loadAll(db: DB) {
   ]);
   const unassigned = data.students.filter((s) => s.status === 'active' && !assignedStudentIds.has(s.id));
 
-  return { ...data, timedLessons, maps, roomLabel, teacherRooms, primaryContact, teacherInstrumentIds, teacherBranchIds, teacherFree, unassigned };
+  /** שאר השיבוצים של התלמיד/ה חוץ מהשיעור הזה, לתצוגה (כשמסמנים כלא פעיל/ה) */
+  const otherAssignments = (studentId: number, lessonId: number) => [
+    ...data.lessons.filter((l) => l.student_id === studentId && l.id !== lessonId)
+      .map((l) => `${maps.instrument.get(l.instrument_id)?.name ?? ''} · ${lessonWhen(l)}`),
+    ...data.enrollments.filter((e) => e.student_id === studentId).map((e) => `מקהלה: ${maps.choir.get(e.choir_id)?.name ?? ''}`),
+  ];
+
+  return { ...data, otherAssignments, timedLessons, maps, roomLabel, teacherRooms, primaryContact, teacherInstrumentIds, teacherBranchIds, teacherFree, unassigned };
 }
 
 export type All = Awaited<ReturnType<typeof loadAll>>;

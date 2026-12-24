@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
+import { DeactivateButton } from '@/components/DeactivateButton';
 import {
   changeLessonStatus, moveLesson, moveLessonHome, quickAssign, quickAssignHome, quickEnroll, removeLesson,
 } from '@/lib/actions/assignments';
@@ -565,6 +566,15 @@ export function AssignBoard({
               >
                 {deleting ? 'מוחק...' : 'מחיקת השיעור'}
               </button>
+              <DeactivateButton
+                lessonId={info.lesson.id} student={info.lesson.student}
+                others={teachers.flatMap((t) => [
+                  ...[...t.lessons, ...t.home].filter((l) => l.studentId === info.lesson.studentId && l.id !== info.lesson.id)
+                    .map((l) => `${l.instrument} אצל ${t.name}, ${whereLabel(l)}`),
+                  ...t.choirs.filter((c) => c.members.some((m) => m.id === info.lesson.studentId)).map((c) => `מקהלה: ${c.name}`),
+                ])}
+                onDone={(text) => { setInfo(null); setToast({ ok: true, text: `${info.lesson.student}: ${text}` }); router.refresh(); }}
+              />
             </div>
             <button type="button" className="btn btn-xs" onClick={() => setInfo(null)}>סגירה</button>
           </div>

@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { DeactivateButton } from '@/components/DeactivateButton';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { BackLink, Flash, one, PageHead, RoomOptions, type SP } from '@/components/ui';
 import { addPairStudent, deleteLesson, saveLesson } from '@/lib/actions/assignments';
@@ -176,11 +177,15 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
       )}
 
       {!isNew && (
+        <div className="modal-options">
         <form action={deleteLesson}>
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="back" value={`/students/${l.student_id}`} />
           <ConfirmButton className="btn btn-danger" message="למחוק את השיעור?">מחיקת שיעור</ConfirmButton>
         </form>
+        <DeactivateButton lessonId={Number(id)} student={fullName(maps.student.get(l.student_id!))} others={all.otherAssignments(l.student_id!, Number(id))}
+          back={`/students/${l.student_id}`} className="btn btn-danger" />
+        </div>
       )}
     </>
   );

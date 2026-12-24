@@ -60,6 +60,8 @@ export type Student = {
   payment_track: PaymentTrack; standing_order: boolean; needs_review: boolean;
   /** מתי התקשרנו להודיע על המעבר להתחייבויות (לפני 0061: חסר) */
   commitment_notified_on?: string | null;
+  /** למה הפסיק/ה (קוד מ-INACTIVE_REASON_LABELS), פירוט, ומתי (לפני 0076: חסר) */
+  inactive_reason?: string; inactive_note?: string; inactive_on?: string | null;
 };
 export type Contact = {
   id: number; student_id: number; name: string; relation: string; phone: string; email: string; is_primary: boolean;

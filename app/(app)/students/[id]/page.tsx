@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CertificateList } from '@/components/CertificateList';
 import { BirthDateFields } from '@/components/BirthDateFields';
+import { DeactivateButton } from '@/components/DeactivateButton';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { HealthFundFields } from '@/components/HealthFundFields';
 import { InquiryButton } from '@/components/InquiryButton';
@@ -99,7 +100,8 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
         <div className="form-grid">
           <label>שם פרטי<input name="first_name" defaultValue={s.first_name} required /></label>
           <label>שם משפחה<input name="last_name" defaultValue={s.last_name} required /></label>
-          <StudentStatusFields status={s.status} reason={s.waiting_reason ?? ''} />
+          <StudentStatusFields status={s.status} reason={s.waiting_reason ?? ''}
+            inactive={s.inactive_reason === undefined ? undefined : { reason: s.inactive_reason, note: s.inactive_note ?? '' }} />
           <label>
             מין
             <select name="gender" defaultValue={s.gender ?? ''}>
@@ -199,7 +201,9 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
                         <div className="muted">{fullName(maps.teacher.get(l.teacher_id))} · {l.at_home ? 'בבית המורה' : all.roomLabel(l.room_id)}</div>
                       </div>
                       <StatusBadge status={l.status} />
-                      <StatusActions id={l.id} status={l.status} back={here} setAction={setLessonStatus} deleteAction={deleteLesson} />
+                      <StatusActions id={l.id} status={l.status} back={here} setAction={setLessonStatus} deleteAction={deleteLesson}>
+                        <DeactivateButton lessonId={l.id} student={fullName(s)} others={all.otherAssignments(s.id, l.id)} back={here} />
+                      </StatusActions>
                     </li>
                   ))}
                 </ul>

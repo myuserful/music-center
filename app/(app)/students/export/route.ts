@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { ageFrom } from '@/lib/age';
-import { GENDER_LABELS, HEALTH_FUND_LABELS, STATUS_LABELS, STUDENT_STATUS_LABELS } from '@/lib/constants';
+import { GENDER_LABELS, HEALTH_FUND_LABELS, inactiveText, STATUS_LABELS, STUDENT_STATUS_LABELS } from '@/lib/constants';
 import { loadAll, loadBilling } from '@/lib/data';
 import { xlsxResponse, yesNo } from '@/lib/export';
 import { filterStudents, studentFilters } from '@/lib/filters';
@@ -37,6 +37,8 @@ export async function GET(req: NextRequest) {
     ] : []),
     { header: 'סטטוס', width: 12, value: (s) => STUDENT_STATUS_LABELS[s.status] },
     { header: 'ממתין/ה ל...', width: 24, value: (s) => (s.status === 'waiting' ? s.waiting_reason ?? '' : '') },
+    { header: 'למה הפסיק/ה', width: 28, value: (s) => (s.status === 'inactive' ? inactiveText(s) : '') },
+    { header: 'הפסיק/ה בתאריך', width: 13, value: (s) => (s.status === 'inactive' ? s.inactive_on ?? '' : '') },
     { header: 'מין', width: 8, value: (s) => (s.gender ? GENDER_LABELS[s.gender] : '') },
     { header: 'גיל', width: 8, value: (s) => (s.birth_date ? ageFrom(s.birth_date) : null) },
     { header: 'תאריך לידה', width: 13, value: (s) => (s.birth_date && !s.birth_date_approx ? s.birth_date : '') },

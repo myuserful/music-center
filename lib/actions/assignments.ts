@@ -2,7 +2,7 @@
 
 import { createClient } from '../supabase/server';
 import { validateChoir, validateEnrollment, validateHomeLesson, validateLesson, validatePairPartner } from '../rules';
-import { LESSON_MINUTES, STATUSES, type Status } from '../constants';
+import { INACTIVE_REASONS, LESSON_MINUTES, STATUSES, type InactiveReason, type Status } from '../constants';
 import { overlaps, toMin } from '../time';
 import { backTo, dbMessage, done, fail, num, status, str } from './util';
 
@@ -171,6 +171,39 @@ export async function removeLesson(id: number): Promise<QuickAssignResult> {
   const { error } = await db.from('lessons').delete().eq('id', id);
   if (error) return { ok: false, error: dbMessage(error) };
   return { ok: true, message: 'השיעור נמחק' };
+}
+
+/**
+ * מחיקת שיעור וסימון התלמיד/ה כלא פעיל/ה, עם הסיבה. others: גם שאר השיעורים והמקהלות.
+ * קודם נשמר הסטטוס: אם השמירה נכשלת, שום שיעור לא נמחק
+ */
+export async function removeLessonAndDeactivate(
+  id: number, x: { reason: string; note: string; others: boolean },
+): Promise<QuickAssignResult> {
+  const note = x.note.trim();
+  if (!INACTIVE_REASONS.includes(x.reason as InactiveReason)) return { ok: false, error: 'צריך לבחור סיבה' };
+  if (x.reason === 'other' && !note) return { ok: false, error: 'צריך לכתוב מה הסיבה' };
+  const db = await createClient();
+  const { data: lesson, error: le } = await db.from('lessons').select('student_id').eq('id', id).maybeSingle();
+  if (le) return { ok: false, error: dbMessage(le) };
+  if (!lesson) return { ok: false, error: 'השיעור כבר נמחק. צריך לרענן את המסך' };
+  const studentId = lesson.student_id as number;
+
+  const { data: saved, error } = await db.from('students').update({
+    status: 'inactive', inactive_reason: x.reason, inactive_note: note,
+    inactive_on: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }),
+  }).eq('id', studentId).select('id');
+  if (error) return { ok: false, error: error.code === 'PGRST204' ? 'צריך להריץ את 0076_inactive_reason.sql ב-Supabase' : dbMessage(error) };
+  if (!saved?.length) return { ok: false, error: 'הסטטוס לא נשמר, והשיעור לא נמחק' };
+
+  const del = db.from('lessons').delete();
+  const { error: de } = await (x.others ? del.eq('student_id', studentId) : del.eq('id', id));
+  if (de) return { ok: false, error: `סומן/ה כלא פעיל/ה, אבל השיעור לא נמחק: ${dbMessage(de)}` };
+  if (x.others) {
+    const { error: ce } = await db.from('choir_enrollments').delete().eq('student_id', studentId);
+    if (ce) return { ok: false, error: `סומן/ה כלא פעיל/ה והשיעורים נמחקו, אבל הרישום למקהלה לא נמחק: ${dbMessage(ce)}` };
+  }
+  return { ok: true, message: `${x.others ? 'כל השיבוצים נמחקו' : 'השיעור נמחק'}, והתלמיד/ה סומן/ה כלא פעיל/ה` };
 }
 
 export async function saveLesson(fd: FormData) {

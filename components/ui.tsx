@@ -33,10 +33,12 @@ export function StatusBadge({ status }: { status: Status }) {
 
 /** כפתורי סטטוס + סירוב (מחיקה) לשיבוץ */
 export function StatusActions({
-  id, status, back, setAction, deleteAction,
+  id, status, back, setAction, deleteAction, children,
 }: {
   id: number; status: Status; back: string;
   setAction: (fd: FormData) => Promise<void>; deleteAction: (fd: FormData) => Promise<void>;
+  /** כפתורים נוספים */
+  children?: React.ReactNode;
 }) {
   return (
     <div className="status-actions">
@@ -53,6 +55,7 @@ export function StatusActions({
         <input type="hidden" name="back" value={back} />
         <ConfirmButton className="btn btn-xs btn-danger" message="לבטל את השיבוץ? (סירוב הורים)">סירוב</ConfirmButton>
       </form>
+      {children}
     </div>
   );
 }

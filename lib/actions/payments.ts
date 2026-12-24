@@ -439,6 +439,10 @@ export async function stopAfterTrial(fd: FormData) {
   const { error } = await db.from('students').update({ payment_track: 'trial', status: 'inactive' }).eq('id', studentId);
   if (error) fail(back, error.code === '23514' ? 'צריך להריץ את 0070_clalit_track.sql ב-Supabase' : dbMessage(error));
 
+  // הסיבה נרשמת גם היא (לפני 0076 העמודות חסרות: ממשיכים בלי הסיבה)
+  const { error: re } = await db.from('students').update({ inactive_reason: 'trial', inactive_note: '', inactive_on: today() }).eq('id', studentId);
+  if (re && re.code !== 'PGRST204') fail(back, dbMessage(re));
+
   // החיובים של השיעורים (חוץ מידניים ומפיקדון שכבר הביאו עליו התחייבות) נמחקים ונוצרים מחדש במחיר שיעור ניסיון
   const { data: old, error: ce } = await db.from('lesson_charges').select('id, lesson_date')
     // שיעור נוסף שחויב ביד (בלי teacher_id) אין לו שורה ביומן: נשאר כמו שהוא
