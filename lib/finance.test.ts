@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PaymentTrack } from './constants';
 import { buildEntries, byCategory, expenseGroup, inMonth, paidToTeachers, totals, trackBreakdown, weekdayCount, yearTable } from './finance';
-import type { Charge, Payment, Transaction } from './types';
+import type { Charge, FundCommitment, Payment, Transaction } from './types';
 
 const tx = (over: Partial<Transaction>): Transaction => ({
   id: 1, kind: 'expense', occurred_on: '2026-10-05', amount: 100, category: 'שכירות', counterparty: '',
@@ -112,6 +112,23 @@ describe('trackBreakdown', () => {
     expect(r.clalit.income).toBe(45);
     expect(r.clalit.debt).toBe(45);
     expect([r.clalit.fundLessons, r.clalit.fund]).toEqual([2, 180]);
+  });
+
+  it('לאומית: 135 ₪ מהקופה על כל שיעור שהתקיים בחודש, וכמה מהם עוד בלי התחייבות', () => {
+    const l = (id: number, date: string, over: Partial<Charge> = {}) => charge({
+      id, student_id: 6, track: 'fund_commitment', kind: 'commitment', amount: 0, lesson_date: date, due_date: date, ...over,
+    });
+    const c = [
+      l(1, '2026-09-28'), l(2, '2026-10-05'), l(3, '2026-10-12'), l(4, '2026-10-26'),
+      // פיקדון מלפני המעבר: עם התחייבות נספר, בלי התחייבות לא
+      l(5, '2026-10-01', { kind: 'deposit', track: 'fund_deposit', amount: 75, commitment_on: '2026-10-02' }),
+      l(6, '2026-10-02', { kind: 'deposit', track: 'fund_deposit', amount: 75 }),
+    ];
+    const brought = [{ id: 1, student_id: 6, count: 2, received_on: '2026-10-01', transferred: 0 }] as FundCommitment[];
+    const r = trackBreakdown(c, [], () => 'fund_commitment', '2026-10-01', '2026-10-20', 90, 135, brought);
+    // 5.10, 12.10 ו-1.10. שתי ההתחייבויות כיסו את 28.9 ו-5.10, אז חסרה על 12.10
+    expect([r.leumit.fundLessons, r.leumit.fund, r.leumit.fundMissing]).toEqual([3, 405, 1]);
+    expect([r.clalit.fund, r.deposit.fund]).toEqual([0, 0]);
   });
 
   it('splits the month income and refunds by track; skips bounced checks and other months', () => {

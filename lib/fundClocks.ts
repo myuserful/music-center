@@ -5,6 +5,7 @@
  * מכבי: תלמידים שהופקה להם קבלה בחודש מול תלמידים שלמדו בחודש ואין להם קבלה, והחזר צפוי להורים.
  */
 import { account } from './billing';
+import { LEUMIT_FUND_PRICE } from './constants';
 import type { DeadlineFund } from './fundDeadlines';
 import type { BillingSettings, Charge, FundCommitment, Payment, Receipt, Student } from './types';
 
@@ -18,7 +19,7 @@ export type ClockStats = {
 type Input = {
   students: Pick<Student, 'id' | 'health_fund' | 'payment_track' | 'status'>[];
   charges: Charge[]; payments: Payment[]; commitments: FundCommitment[]; receipts: Pick<Receipt, 'student_id' | 'kind' | 'issued_on'>[];
-  settings: Pick<BillingSettings, 'price_clalit_fund' | 'price_maccabi_later'>;
+  settings: Pick<BillingSettings, 'price_clalit_fund' | 'price_leumit_fund' | 'price_maccabi_later'>;
   /** כמה הקופה משלמת על התחייבות (fund_rates). חסר = לא ידוע */
   rates: Partial<Record<DeadlineFund, number | null>>;
   /** החודש שמגישים עליו בכל קופה (YYYY-MM-01) */
@@ -68,7 +69,7 @@ export function fundClockStats(x: Input): Record<DeadlineFund, ClockStats> {
   const refund = monthCharges.filter((c) => c.kind === 'maccabi_later').reduce((n, c) => n + Number(c.amount), 0);
 
   return {
-    leumit: { ...leumit, doneLabel: 'הועברו', leftLabel: 'להעביר', money: money(leumit.left, x.rates.leumit), moneyLabel: 'צפוי מהקופה' },
+    leumit: { ...leumit, doneLabel: 'הועברו', leftLabel: 'להעביר', money: money(leumit.left, x.settings.price_leumit_fund ?? LEUMIT_FUND_PRICE), moneyLabel: 'צפוי מהקופה' },
     clalit: { ...clalit, doneLabel: 'הועברו', leftLabel: 'להעביר', money: money(clalit.left, x.settings.price_clalit_fund), moneyLabel: 'צפוי מהקופה' },
     meuhedet: { ...meuhedet, doneLabel: 'עם התחייבות', leftLabel: 'מחכים להתחייבות', money: money(meuhedet.left, x.rates.meuhedet), moneyLabel: 'פיקדונות פתוחים' },
     maccabi: { done: withReceipt.size, left: learned.size - withReceipt.size, doneLabel: 'קיבלו קבלה', leftLabel: 'בלי קבלה', money: refund || null, moneyLabel: 'החזר צפוי להורים' },

@@ -138,6 +138,8 @@ export const PAYMENT_TRACK_LABELS: Record<PaymentTrack, string> = {
 /** קופות שעובדות עם התחייבויות (פיקדון עד שההורים מביאים התחייבות, ובלאומית התחייבות בלי פיקדון) */
 export type CommitmentFund = 'clalit' | 'leumit' | 'meuhedet';
 export const COMMITMENT_FUNDS: CommitmentFund[] = ['clalit', 'leumit', 'meuhedet'];
+/** לאומית: כמה הקופה משלמת על כל התחייבות, עד שמוגדר אחרת במחירון (0075) */
+export const LEUMIT_FUND_PRICE = 135;
 /** המסלול שמתאים לקופה: בכללית 45 ₪ לשיעור (יש אישור מהקופה), בלאומית התחייבות בלי פיקדון, במאוחדת פיקדון עד התחייבות */
 export const fundTrack = (fund: CommitmentFund): PaymentTrack =>
   (fund === 'clalit' ? 'clalit' : fund === 'leumit' ? 'fund_commitment' : 'fund_deposit');

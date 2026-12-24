@@ -1,9 +1,9 @@
 import { account } from './billing';
 import {
-  FIXED_EXPENSES, INVESTMENT_EXPENSES, PARENTS_INCOME, PARENTS_REFUND, PAYMENT_METHOD_LABELS, SALARY_CATEGORY, TX_METHOD_LABELS,
+  FIXED_EXPENSES, INVESTMENT_EXPENSES, LEUMIT_FUND_PRICE, PARENTS_INCOME, PARENTS_REFUND, PAYMENT_METHOD_LABELS, SALARY_CATEGORY, TX_METHOD_LABELS,
   type ExpenseGroup, type PaymentTrack, type TxKind,
 } from './constants';
-import type { Charge, Payment, Transaction } from './types';
+import type { Charge, FundCommitment, Payment, Transaction } from './types';
 
 /** שורה ביומן הכספים: רישום ידני, או תשלום שנספר אוטומטית מתשלומי הורים / קופות */
 export type Entry = {
@@ -114,13 +114,13 @@ export function byCategory(entries: Entry[], kind: TxKind) {
   return [...m].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
 }
 
-export type TrackGroup = 'deposit' | 'private' | 'maccabi' | 'clalit' | 'other';
+export type TrackGroup = 'deposit' | 'private' | 'maccabi' | 'clalit' | 'leumit' | 'other';
 
-/** קבוצת המסלול בדוח: פיקדון, פרטי, מכבי, כללית. שיעור ניסיון או מסלול לא ידוע = אחר */
+/** קבוצת המסלול בדוח: פיקדון, פרטי, מכבי, כללית, לאומית. שיעור ניסיון או מסלול לא ידוע = אחר */
 export function trackGroup(track: PaymentTrack | undefined): TrackGroup {
   switch (track) {
-    case 'fund_deposit':
-    case 'fund_commitment': return 'deposit';
+    case 'fund_deposit': return 'deposit';
+    case 'fund_commitment': return 'leumit';
     case 'private': return 'private';
     case 'clalit': return 'clalit';
     case 'maccabi_full':
@@ -138,9 +138,11 @@ export function trackBreakdown(
   charges: Charge[], payments: Payment[], trackOf: (studentId: number) => PaymentTrack | undefined, month: string, today: string,
   /** כללית: כמה הקופה משלמת על כל שיעור (מעבר למה שההורים משלמים) */
   clalitFund = 90,
+  /** לאומית: כמה הקופה משלמת על כל התחייבות (שיעור אחד = התחייבות אחת), וההתחייבויות שההורים הביאו */
+  leumitFund = LEUMIT_FUND_PRICE, commitments: FundCommitment[] = [],
 ) {
-  const blank = () => ({ income: 0, refunds: 0, debt: 0, debtors: 0, maccabiOverdue: 0, maccabiUpcoming: 0, fundLessons: 0, fund: 0 });
-  const out: Record<TrackGroup, ReturnType<typeof blank>> = { deposit: blank(), private: blank(), maccabi: blank(), clalit: blank(), other: blank() };
+  const blank = () => ({ income: 0, refunds: 0, debt: 0, debtors: 0, maccabiOverdue: 0, maccabiUpcoming: 0, fundLessons: 0, fund: 0, fundMissing: 0 });
+  const out: Record<TrackGroup, ReturnType<typeof blank>> = { deposit: blank(), private: blank(), maccabi: blank(), clalit: blank(), leumit: blank(), other: blank() };
 
   for (const p of payments) {
     if (p.check_status === 'bounced' || !inMonth(p.paid_on, month)) continue;
@@ -160,6 +162,16 @@ export function trackBreakdown(
   // כללית: על כל שיעור שהתקיים בחודש הקופה משלמת (לפי שורת ההתחייבות של השיעור)
   out.clalit.fundLessons = charges.filter((c) => c.kind === 'commitment' && c.track === 'clalit' && inMonth(c.lesson_date, month) && c.lesson_date <= asOf).length;
   out.clalit.fund = out.clalit.fundLessons * clalitFund;
+  // לאומית: כל שיעור שהתקיים בחודש = התחייבות. גם פיקדון מלפני המעבר (0061) שכבר הביאו עליו התחייבות
+  const held = (c: Charge) => inMonth(c.lesson_date, month) && c.lesson_date <= asOf;
+  out.leumit.fundLessons = charges.filter((c) => held(c) && ((c.kind === 'commitment' && c.track === 'fund_commitment')
+    || (c.kind === 'deposit' && !!c.commitment_on && trackGroup(trackOf(c.student_id)) === 'leumit'))).length;
+  out.leumit.fund = out.leumit.fundLessons * leumitFund;
+  // מתוכם: שיעורים שההורים עוד לא הביאו עליהם התחייבות (בלעדיה הקופה לא תשלם)
+  for (const id of new Set(charges.filter((c) => held(c) && c.kind === 'commitment' && c.track === 'fund_commitment').map((c) => c.student_id))) {
+    out.leumit.fundMissing += account(charges.filter((c) => c.student_id === id), [], asOf, commitments.filter((c) => c.student_id === id))
+      .commitments.filter((c) => held(c) && c.track === 'fund_commitment').length;
+  }
 
   const ids = new Set([...known.charges, ...known.payments].map((r) => r.student_id));
   for (const id of ids) {

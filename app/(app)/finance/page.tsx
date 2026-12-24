@@ -4,7 +4,7 @@ import { TransactionFields } from '@/components/TransactionFields';
 import { Empty, Flash, PageHead, one, type SP } from '@/components/ui';
 import { copyRecurring, deleteTransaction, saveTransaction } from '@/lib/actions/finance';
 import { monthLabel, shekel } from '@/lib/billing';
-import { EXPENSE_GROUP_LABELS, PARENTS_INCOME, PARENTS_REFUND, SALARY_CATEGORY, TX_KIND_LABELS, type ExpenseGroup } from '@/lib/constants';
+import { EXPENSE_GROUP_LABELS, LEUMIT_FUND_PRICE, PARENTS_INCOME, PARENTS_REFUND, SALARY_CATEGORY, TX_KIND_LABELS, type ExpenseGroup } from '@/lib/constants';
 import { loadBilling, loadStudentNames, loadTables } from '@/lib/data';
 import { buildEntries, byCategory, inMonth, paidToTeachers, totals, trackBreakdown, yearTable, type Entry } from '@/lib/finance';
 import { autoLockOverdue } from '@/lib/dayLock';
@@ -46,11 +46,14 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
   const sum = totals(monthEntries);
   const yearSum = totals(entries.filter((e) => e.date.startsWith(`${y}-`) && e.date <= lastDay));
 
+  const leumitPrice = Number(billing.settings.price_leumit_fund ?? LEUMIT_FUND_PRICE);
   const tracks = trackBreakdown(billing.charges, billing.payments, (id) => students.get(id)?.payment_track, month, today,
-    Number(billing.settings.price_clalit_fund ?? 90));
-  const otherIncome = sum.income - tracks.deposit.income - tracks.private.income - tracks.maccabi.income - tracks.clalit.income;
+    Number(billing.settings.price_clalit_fund ?? 90), leumitPrice, billing.commitments);
+  const otherIncome = sum.income - tracks.deposit.income - tracks.private.income - tracks.maccabi.income - tracks.clalit.income - tracks.leumit.income;
   /** כללית: מה הקופה צריכה לשלם על השיעורים שהתקיימו בחודש */
   const clalitFund = tracks.clalit.fund;
+  /** לאומית: מה הקופה צריכה לשלם, על כל התחייבות (שיעור שהתקיים בחודש) */
+  const leumitFund = tracks.leumit.fund;
   const totalDebt = Object.values(tracks).reduce((n, t) => n + t.debt, 0);
   const debtLabel = lastDay < today ? 'חייבים בסוף החודש' : 'חייבים כרגע';
   const maccabiUpcoming = Object.values(tracks).reduce((n, t) => n + t.maccabiUpcoming, 0);
@@ -63,7 +66,7 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
   // הרווח של החודש: אחרי כל שכר החודש, גם מה שעוד לא שולם
   const operating = sum.operating - pay.left.remaining;
   // אחרי כל ההכנסות, גם חייבים וזיכויי מכבי עתידיים, וכל ההוצאות, גם שכר שעוד לא שולם
-  const forecast = operating + totalDebt + maccabiUpcoming + clalitFund;
+  const forecast = operating + totalDebt + maccabiUpcoming + clalitFund + leumitFund;
 
   const canCopy = transactions.some((t) => t.recurring && inMonth(t.occurred_on, prevMonth));
 
@@ -94,6 +97,7 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
         <TrackCard title="פרטי" t={tracks.private} debtLabel={debtLabel} />
         <TrackCard title="מכבי" t={tracks.maccabi} debtLabel={debtLabel} />
         <TrackCard title="כללית" t={tracks.clalit} debtLabel={debtLabel} fundPrice={Number(billing.settings.price_clalit_fund ?? 90)} />
+        <TrackCard title="לאומית" t={tracks.leumit} debtLabel={debtLabel} fundPrice={leumitPrice} />
         <section className="card fin-track fin-track-total">
           <h2>סך הכל</h2>
           <div className="fin-track-row"><span>הכנסות</span><strong className="fin-track-in">{shekel(sum.income)}</strong></div>
@@ -115,9 +119,11 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
           {tracks.other.debt > 0 && <div className="muted">כולל {shekel(tracks.other.debt)} מניסיון ומסלול לא ידוע</div>}
           <div className="fin-track-row"><span>עתידי ממכבי</span><strong>{shekel(maccabiUpcoming)}</strong></div>
           {clalitFund > 0 && <div className="fin-track-row"><span>מכללית (על השיעורים שהתקיימו)</span><strong>{shekel(clalitFund)}</strong></div>}
+          {leumitFund > 0 && <div className="fin-track-row"><span>מלאומית (על השיעורים שהתקיימו)</span><strong>{shekel(leumitFund)}</strong></div>}
+          {tracks.leumit.fundMissing > 0 && <div className="muted">מתוכם {shekel(tracks.leumit.fundMissing * leumitPrice)} על {tracks.leumit.fundMissing} התחייבויות שעוד חסרות מההורים</div>}
           <div className="fin-track-row fin-track-net">
             <span>סה&quot;כ הכנסות כולל חייבים ועתידי</span>
-            <strong className="fin-track-in">{shekel(sum.income - sum.refunds + totalDebt + maccabiUpcoming + clalitFund)}</strong>
+            <strong className="fin-track-in">{shekel(sum.income - sum.refunds + totalDebt + maccabiUpcoming + clalitFund + leumitFund)}</strong>
           </div>
           <div className="fin-track-row fin-track-net">
             <span>{forecast < 0 ? 'הפסד צפוי' : 'רווח צפוי'} אחרי כל ההכנסות וההוצאות</span>
@@ -285,7 +291,7 @@ function YearTableCard({ t, y, month }: { t: ReturnType<typeof yearTable>; y: nu
 
 function TrackCard({ title, t, debtLabel, fundPrice }: {
   title: string; t: ReturnType<typeof trackBreakdown>['private']; debtLabel: string;
-  /** כללית: כמה הקופה משלמת לשיעור. מציג שורה של מה שהקופה צריכה לשלם */
+  /** כללית ולאומית: כמה הקופה משלמת לשיעור. מציג שורה של מה שהקופה צריכה לשלם */
   fundPrice?: number;
 }) {
   return (
@@ -304,6 +310,18 @@ function TrackCard({ title, t, debtLabel, fundPrice }: {
           <span>מהקופה ({t.fundLessons} שיעורים × {shekel(fundPrice)})</span>
           <strong className="fin-track-in">{shekel(t.fund)}</strong>
         </div>
+      )}
+      {fundPrice !== undefined && t.fundMissing > 0 && (
+        <>
+          <div className="fin-track-row">
+            <span>יש התחייבות ({t.fundLessons - t.fundMissing})</span>
+            <strong className="fin-track-in">{shekel((t.fundLessons - t.fundMissing) * fundPrice)}</strong>
+          </div>
+          <div className="fin-track-row">
+            <span>חסרות התחייבויות החודש ({t.fundMissing})</span>
+            <strong className="fin-neg">{shekel(t.fundMissing * fundPrice)}</strong>
+          </div>
+        </>
       )}
       <div className="fin-track-row fin-track-net">
         <span>סה&quot;כ כולל חייבים{t.maccabiUpcoming > 0 && ' ועתידי'}{t.fund > 0 && ' והקופה'}</span>

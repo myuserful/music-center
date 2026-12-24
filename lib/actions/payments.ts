@@ -29,10 +29,11 @@ export async function saveBillingSettings(fd: FormData) {
     price_trial: num(fd, 'price_trial'),
     price_clalit: num(fd, 'price_clalit'),
     price_clalit_fund: num(fd, 'price_clalit_fund'),
+    price_leumit_fund: num(fd, 'price_leumit_fund'),
   };
   if (Object.values(row).some((v) => v === null || v < 0)) fail(HOME, 'יש למלא את כל המחירים');
   const { error } = await db.from('billing_settings').update(row).eq('id', 1);
-  if (error) fail(HOME, error.code === 'PGRST204' ? 'צריך להריץ את 0070_clalit_track.sql ב-Supabase' : dbMessage(error));
+  if (error) fail(HOME, error.code === 'PGRST204' ? 'צריך להריץ את 0075_leumit_fund_price.sql ב-Supabase' : dbMessage(error));
   done(HOME, 'המחירון נשמר. שיעורים שכבר חויבו נשארים במחיר הקודם');
 }
 

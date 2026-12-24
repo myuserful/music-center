@@ -123,6 +123,8 @@ export type BillingSettings = {
   price_clalit: number;
   /** כללית: כמה הקופה משלמת לשיעור, על כל התחייבות (אחרי 0070) */
   price_clalit_fund: number;
+  /** לאומית: כמה הקופה משלמת על כל התחייבות (אחרי 0075; לפני כן חסר = 135) */
+  price_leumit_fund?: number;
 };
 /** שורת חיוב. teacher_id + lesson_date = השיעור (בחיוב ידני teacher_id ריק) */
 export type Charge = {

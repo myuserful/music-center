@@ -402,6 +402,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: SP 
             <label>מכבי: חודשים להשלמת הזיכוי<input name="maccabi_later_months" type="number" min="1" max="12" defaultValue={s.maccabi_later_months} required /></label>
             <label>כללית: ההורים משלמים<input name="price_clalit" type="number" min="0" step="any" defaultValue={s.price_clalit ?? 45} required /></label>
             <label>כללית: הקופה משלמת (על כל התחייבות)<input name="price_clalit_fund" type="number" min="0" step="any" defaultValue={s.price_clalit_fund ?? 90} required /></label>
+            <label>לאומית: הקופה משלמת (על כל התחייבות)<input name="price_leumit_fund" type="number" min="0" step="any" defaultValue={s.price_leumit_fund ?? 135} required /></label>
             <label>מאוחדת: פיקדון<input name="price_fund_deposit" type="number" min="0" step="any" defaultValue={s.price_fund_deposit} required /></label>
             <label>שיעור ניסיון (לא ממשיכים)<input name="price_trial" type="number" min="0" step="any" defaultValue={s.price_trial ?? 75} required /></label>
           </div>
