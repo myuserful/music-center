@@ -3,13 +3,15 @@ import { TaskBoard, type TaskNames } from '@/components/TaskBoard';
 import { TaskFields } from '@/components/TaskFields';
 import { saveTask } from '@/lib/actions/tasks';
 import { createClient } from '@/lib/supabase/server';
+import { ensureFundDeadlines } from '@/lib/fundDeadlines';
 import { defaultAssignee, loadTaskOptions, loadTasks } from '@/lib/taskData';
 
 export default async function TasksPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const db = await createClient();
-  const [{ tasks, error }, options, assignee] = await Promise.all([loadTasks(db), loadTaskOptions(db), defaultAssignee()]);
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+  await ensureFundDeadlines(db, today);
+  const [{ tasks, error }, options, assignee] = await Promise.all([loadTasks(db), loadTaskOptions(db), defaultAssignee()]);
   const names: TaskNames = {
     teachers: Object.fromEntries(options.teachers.map((t) => [t.id, t.name])),
     students: Object.fromEntries(options.students.map((s) => [s.id, s.name])),

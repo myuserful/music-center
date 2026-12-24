@@ -62,6 +62,7 @@ export default async function FundsPage({ searchParams }: { searchParams: SP }) 
   return (
     <>
       <PageHead title="קופות חולים" sub={`${insured.length} תלמידים דרך הקופות · ${total.ready} מוכנים לשליחה`}>
+        <Link className="btn" href="/funds/deadlines">מועדי הגשה</Link>
         <a className="btn btn-primary" href="/funds/ids?fund=maccabi&idn=ok" download>הורדת כל הת"ז של מכבי - PDF ({maccabi?.idOk ?? 0})</a>
         <SendToFundButton query="?fund=maccabi&ready=1" count={macReady}
           confirmText={`להוריד את תעודות הזהות של ${macReady} התלמידים המוכנים לשליחה ולסמן את כולם כנשלחו למכבי?`}>

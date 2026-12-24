@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { FundClocks } from '@/components/FundDeadlines';
 import { HotTasks } from '@/components/HotTasks';
 import { Empty, Flash, one, PageHead, type SP } from '@/components/ui';
 import { ageFrom } from '@/lib/age';
@@ -7,6 +8,7 @@ import {
   STUDENT_STATUS_LABELS, STUDENT_STATUSES, type Gender, type HealthFund,
 } from '@/lib/constants';
 import { loadAll } from '@/lib/data';
+import { ensureFundDeadlines } from '@/lib/fundDeadlines';
 import { autoLockOverdue } from '@/lib/dayLock';
 import { redirect } from 'next/navigation';
 import { SCREENS } from '@/lib/permissions';
@@ -54,12 +56,15 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const db = await createClient();
   // ימים שלא נסגרו ביד נסגרים 24 שעות אחרי שנגמרו (לפני שמחשבים)
   await autoLockOverdue(db);
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+  // משימות הגשה לקופות שהגיע זמנן נוצרות לפני שטוענים את המשימות
+  if (perms.has('tasks')) await ensureFundDeadlines(db, today);
+  const showClocks = perms.has('funds') || perms.has('payments');
   const [all, { tasks }] = await Promise.all([
     loadAll(db),
     perms.has('tasks') ? loadTasks(db, { openOnly: true }) : { tasks: [] },
   ]);
   const { maps } = all;
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 
   const current = all.students.filter((s) => s.status !== 'inactive'); // פעילים + מתלבטים
   const activeTeachers = all.teachers.filter((t) => t.active);
@@ -158,7 +163,8 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
     <>
       <PageHead title="מסך ראשי" sub="תמונת מצב: תלמידים, מורים, כלים וקופות" />
       <Flash sp={sp} />
-      <HotTasks tasks={tasks} today={today} />
+      {showClocks && <FundClocks db={db} today={today} showMoney={perms.has('payments')} />}
+      {perms.has('tasks') && <HotTasks tasks={tasks} today={today} />}
 
       <div className="grid grid-4 dash-tiles">
         <Link href="/students" className="stat stat-undecided">

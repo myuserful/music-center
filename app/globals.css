@@ -634,6 +634,19 @@ tr.inactive td { opacity: 0.5; }
 .task-phone a { direction: ltr; unicode-bidi: isolate; }
 .hot-tasks { border: 2px solid var(--danger); margin-bottom: 18px; }
 .hot-tasks h2 { color: var(--danger); }
+/* לפי כמות הדחופות: כתום (אין), אדום בהיר (מעט), אדום (הרבה). סגורה עד שלוחצים */
+.hot-tasks-ok { border-color: var(--yellow); background: var(--yellow-soft); }
+.hot-tasks-some { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger-bg) 50%, var(--card)); }
+.hot-tasks-many { border-color: var(--danger); background: var(--danger-bg); }
+.hot-summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; user-select: none; }
+.hot-summary::-webkit-details-marker { display: none; }
+.hot-summary-title { font-size: 1.15rem; font-weight: 800; color: var(--yellow-dark); }
+.hot-tasks-some .hot-summary-title, .hot-tasks-many .hot-summary-title { color: var(--danger); }
+.hot-count { font-size: .85rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--card); color: var(--yellow-dark); }
+.hot-count-urgent { background: var(--danger); color: #fff; }
+.hot-arrow { margin-inline-start: auto; font-size: 1.2rem; transition: transform .2s ease; }
+.hot-tasks[open] .hot-arrow { transform: rotate(180deg); }
+.hot-tasks[open] .hot-summary { margin-bottom: 12px; }
 .hot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .hot-item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; background: var(--bg); }
 .hot-item.late { background: var(--danger-bg); }
@@ -1108,3 +1121,39 @@ a.link-chip:hover { text-decoration: underline; }
 @keyframes makeup-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(239 111 92 / 0.5); } 50% { box-shadow: 0 0 0 10px rgb(239 111 92 / 0); } }
 @keyframes makeup-ring { 0%, 100% { transform: rotate(0); } 15%, 45% { transform: rotate(14deg); } 30%, 60% { transform: rotate(-14deg); } 75% { transform: rotate(0); } }
 @media (prefers-reduced-motion: reduce) { .makeup-alert, .makeup-bell { animation: none; } }
+
+/* שעוני הגשה לקופות (מסך ראשי) */
+.fund-clocks { margin-bottom: 18px; }
+.fund-clocks-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.fund-clocks-head h2 { margin: 0; }
+.fund-clocks-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1100px) { .fund-clocks-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .fund-clocks-grid { grid-template-columns: 1fr; } }
+.fund-clock {
+  display: flex; flex-direction: column; align-items: center; padding: 10px 10px 14px; border-radius: 22px;
+  background: var(--card); color: inherit; text-decoration: none;
+  border: 1px solid color-mix(in srgb, var(--fc) 25%, var(--line));
+  box-shadow: 0 6px 20px -10px color-mix(in srgb, var(--fc) 45%, transparent);
+  border-top: 5px solid var(--fc); transition: transform .15s ease, box-shadow .15s ease;
+}
+.fund-clock:hover { transform: translateY(-3px); box-shadow: 0 12px 28px -12px color-mix(in srgb, var(--fc) 60%, transparent); }
+.fund-clock-svg { width: 100%; max-width: 250px; height: auto; overflow: visible; }
+.fund-clock-arc { transition: stroke-dasharray .8s ease; }
+.fund-clock-svg text { text-anchor: middle; font-family: inherit; }
+.fund-clock-around { font-size: 13px; font-weight: 700; letter-spacing: .3px; }
+.fund-clock-name { font-size: 19px; font-weight: 800; }
+.fund-clock-days { font-size: 24px; font-weight: 800; }
+.fund-clock-time { font-size: 27px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 1px; direction: ltr; unicode-bidi: plaintext; }
+.fund-clock-sub { font-size: 12px; fill: var(--muted); }
+.fund-clock-check { font-size: 26px; font-weight: 800; fill: var(--confirmed); }
+.fund-clock-unset-text { font-size: 17px; font-weight: 700; fill: var(--muted); }
+.fund-clock-money { white-space: nowrap; font-size: .85rem; font-weight: 700; color: var(--fc); background: color-mix(in srgb, var(--fc) 10%, transparent); padding: 4px 12px; border-radius: 999px; }
+.fund-clock-unset { border-top-style: dashed; opacity: .85; }
+.fund-clock-near { background: color-mix(in srgb, var(--danger-bg) 55%, var(--card)); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+.fund-clock-hot { background: var(--danger-bg); border-color: var(--danger); border-top-color: var(--danger); animation: fund-clock-pulse 1.6s ease-in-out infinite; }
+.fund-clock-submitted { background: color-mix(in srgb, var(--confirmed-bg) 60%, var(--card)); }
+@keyframes fund-clock-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 35%, transparent); }
+  50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--danger) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .fund-clock-hot { animation: none; } .fund-clock, .fund-clock-arc { transition: none; } }
