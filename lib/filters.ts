@@ -1,5 +1,6 @@
 import type { Gender, HealthFund, Interest, StudentStatus, TeacherGender } from './constants';
 import type { All } from './data';
+import { isDebtFilter, matchesDebt, type StudentDebt } from './studentDebts';
 import { fullName } from './types';
 
 type Params = Record<string, string | string[] | undefined>;
@@ -8,6 +9,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 /** סינון תלמידים לפי פרמטרי הכתובת. משותף לדף ולייצוא לאקסל */
 export function studentFilters(sp: Params) {
   const q = one(sp.q).trim();
+  const debt = one(sp.debt);
   return {
     q,
     qDigits: q.replace(/\D/g, ''),
@@ -15,6 +17,10 @@ export function studentFilters(sp: Params) {
     gender: one(sp.gender) as Gender | '',
     // קופת חולים. "none" = לא הוגדרה קופה
     fund: one(sp.fund) as HealthFund | 'none' | '',
+    // סוג המנוי בקופה: "maccabi|מכבי זהב". "none" = יש קופה ולא הוגדר סוג
+    plan: one(sp.plan),
+    // חובות: כסף, התחייבויות חסרות וכו'
+    debt: isDebtFilter(debt) ? debt : '' as const,
     // ברירת מחדל: כולם חוץ מלא פעילים (פעילים, מתלבטים וממתינים). "all" = כולם
     status: one(sp.status) as StudentStatus | 'all' | '',
     review: one(sp.review) === '1',
@@ -23,17 +29,22 @@ export function studentFilters(sp: Params) {
   };
 }
 
-export function filterStudents(all: All, f: ReturnType<typeof studentFilters>) {
-  const { q, qDigits, branch, gender, fund, status, review, wait } = f;
+/** debts: החובות של כל תלמיד/ה. חסר (למי שאין הרשאה לתשלומים) = סינון החובות לא פועל */
+export function filterStudents(all: All, f: ReturnType<typeof studentFilters>, debts?: Map<number, StudentDebt>) {
+  const { q, qDigits, branch, gender, fund, plan, status, review, wait } = f;
+  const debt = debts ? f.debt : '';
   const waitWords = wait.split(/\s+/).filter(Boolean);
   return all.students.filter((s) =>
+    // סינון חובות מציג גם לא פעילים (מי שעזב/ה ונשאר/ה חייב/ת).
     // חיפוש לפי "ממתין/ה ל..." מציג רק את רשימת ההמתנה (אלא אם נבחר סטטוס אחר)
-    (status === 'all' || (status ? s.status === status : waitWords.length ? s.status === 'waiting' : s.status !== 'inactive')) &&
+    (status === 'all' || (status ? s.status === status : waitWords.length ? s.status === 'waiting' : debt ? true : s.status !== 'inactive')) &&
     waitWords.every((w) => (s.waiting_reason ?? '').includes(w)) &&
     (!review || s.needs_review) &&
     (!branch || s.branch_id === branch) &&
     (!gender || s.gender === gender) &&
     (!fund || (fund === 'none' ? !s.health_fund : s.health_fund === fund)) &&
+    (!plan || (plan === 'none' ? !!s.health_fund && s.health_fund !== 'private' && !s.health_plan : `${s.health_fund}|${s.health_plan}` === plan)) &&
+    (!debt || matchesDebt(debts!.get(s.id), debt)) &&
     (!q || fullName(s).includes(q) || s.id_number.includes(q) || all.contacts.some((c) => c.student_id === s.id && ((qDigits !== '' && c.phone.replace(/\D/g, '').includes(qDigits)) || c.name.includes(q)))),
   );
 }

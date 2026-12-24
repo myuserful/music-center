@@ -3,7 +3,10 @@ import { Empty, Flash, PageHead, StatusBadge, type SP } from '@/components/ui';
 import {
   DAYS, DEFAULT_LANGUAGE, GENDER_LABELS, HEALTH_FUND_LABELS, STUDENT_STATUS_LABELS, STUDENT_STATUSES, type Gender, type HealthFund, type StudentStatus,
 } from '@/lib/constants';
-import { loadAll } from '@/lib/data';
+import { shekel } from '@/lib/billing';
+import { loadAll, loadBilling } from '@/lib/data';
+import { can } from '@/lib/roles';
+import { DEBT_FILTER_LABELS, studentDebts, type DebtFilter } from '@/lib/studentDebts';
 import { createClient } from '@/lib/supabase/server';
 import { ageLabel } from '@/lib/age';
 import { filterStudents, queryString, studentFilters } from '@/lib/filters';
@@ -12,16 +15,31 @@ import { fullName, lessonWhen } from '@/lib/types';
 export default async function StudentsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const f = studentFilters(sp);
-  const { q, branch, gender, fund, status, review, wait } = f;
+  const { q, branch, gender, fund, plan, status, review, wait } = f;
   const db = await createClient();
-  const all = await loadAll(db);
+  // סינון החובות: רק למי שיש הרשאה לתשלומים. החשבונות נטענים רק כשהסינון נבחר
+  const canDebts = await can('payments');
+  const [all, billing] = await Promise.all([loadAll(db), canDebts && f.debt ? loadBilling(db) : null]);
   const { maps } = all;
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+  const debts = billing ? studentDebts(billing, today) : undefined;
 
-  const students = filterStudents(all, f);
+  const students = filterStudents(all, f, debts);
+  const debtSum = students.reduce((n, s) => {
+    const d = debts?.get(s.id);
+    return d ? { money: n.money + d.money + d.maccabi, commitments: n.commitments + d.commitments } : n;
+  }, { money: 0, commitments: 0 });
+  const debtText = [
+    debtSum.money > 0 && `חוב של ${shekel(debtSum.money)}`, debtSum.commitments > 0 && `חסרות ${debtSum.commitments} התחייבויות`,
+  ].filter(Boolean).join(' · ');
+  // סוגי המנוי שיש בפועל אצל התלמידים, לפי קופה
+  const plans = (Object.keys(HEALTH_FUND_LABELS) as HealthFund[]).map((h) => ({
+    fund: h, names: [...new Set(all.students.filter((s) => s.health_fund === h && s.health_plan).map((s) => s.health_plan))].sort((a, b) => a.localeCompare(b, 'he')),
+  })).filter((p) => p.names.length > 0);
 
   return (
     <>
-      <PageHead title="תלמידים" sub={`${students.length} תלמידים`}>
+      <PageHead title="תלמידים" sub={`${students.length} תלמידים${debtText && ` · ${debtText}`}`}>
         <Link className="btn" href="/students?status=waiting">
           רשימת המתנה ({all.students.filter((s) => s.status === 'waiting').length})
         </Link>
@@ -55,9 +73,30 @@ export default async function StudentsPage({ searchParams }: { searchParams: SP 
           </select>
         </label>
         <label>
+          סוג מנוי בקופה
+          <select name="plan" defaultValue={plan}>
+            <option value="">הכל</option>
+            {plans.map((p) => (
+              <optgroup key={p.fund} label={HEALTH_FUND_LABELS[p.fund]}>
+                {p.names.map((n) => <option key={n} value={`${p.fund}|${n}`}>{n}</option>)}
+              </optgroup>
+            ))}
+            <option value="none">לא הוגדר סוג</option>
+          </select>
+        </label>
+        {canDebts && (
+          <label>
+            חובות
+            <select name="debt" defaultValue={f.debt}>
+              <option value="">הכל</option>
+              {(Object.keys(DEBT_FILTER_LABELS) as DebtFilter[]).map((d) => <option key={d} value={d}>{DEBT_FILTER_LABELS[d]}</option>)}
+            </select>
+          </label>
+        )}
+        <label>
           סטטוס
           <select name="status" defaultValue={status}>
-            <option value="">פעילים, מתלבטים וממתינים</option>
+            <option value="">{debts ? 'הכל, גם לא פעילים' : 'פעילים, מתלבטים וממתינים'}</option>
             {STUDENT_STATUSES.map((x) => <option key={x} value={x}>{STUDENT_STATUS_LABELS[x]}</option>)}
             <option value="all">הכל</option>
           </select>
@@ -76,17 +115,28 @@ export default async function StudentsPage({ searchParams }: { searchParams: SP 
       <section className="card table-wrap">
         {students.length === 0 ? <Empty>לא נמצאו תלמידים</Empty> : (
           <table>
-            <thead><tr><th>שם</th><th>סטטוס</th><th>גיל</th><th>מקום לימודים</th><th>סניף</th><th>קופה</th><th>איש קשר</th><th>שיבוצים</th><th>בדיקה</th></tr></thead>
+            <thead><tr><th>שם</th>{debts && <th>חובות</th>}<th>סטטוס</th><th>גיל</th><th>מקום לימודים</th><th>סניף</th><th>קופה</th><th>איש קשר</th><th>שיבוצים</th><th>בדיקה</th></tr></thead>
             <tbody>
               {students.map((s) => {
                 const c = all.primaryContact(s.id);
                 const lessons = all.lessons.filter((l) => l.student_id === s.id);
+                const d = debts?.get(s.id);
                 const enr = all.enrollments.filter((e) => e.student_id === s.id);
                 return (
                   <tr key={s.id} className={s.status === 'inactive' ? 'inactive' : ''}>
                     <td><Link href={`/students/${s.id}`}><strong>{fullName(s) || '(ללא שם)'}</strong></Link>
                       {s.language && s.language !== DEFAULT_LANGUAGE && <div className="muted">{s.language}</div>}
                     </td>
+                    {debts && (
+                      <td>
+                        <Link href={`/students/${s.id}#account`}>
+                          {!!d?.money && <div><strong className="fin-neg">{shekel(d.money)}</strong></div>}
+                          {!!d?.maccabi && <div><strong className="fin-neg">{shekel(d.maccabi)}</strong> זיכוי מכבי באיחור</div>}
+                          {!!d?.commitments && <div>{d.commitments === 1 ? 'חסרה התחייבות אחת' : `חסרות ${d.commitments} התחייבויות`}</div>}
+                          {!!d?.deposits && <div className="muted">{d.deposits} פיקדונות בלי התחייבות</div>}
+                        </Link>
+                      </td>
+                    )}
                     <td>
                       <span className={`badge badge-student-${s.status}`}>{STUDENT_STATUS_LABELS[s.status]}</span>
                       {s.status === 'waiting' && s.waiting_reason && <div className="muted waiting-reason">{s.waiting_reason}</div>}

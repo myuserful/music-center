@@ -1,17 +1,22 @@
 import type { NextRequest } from 'next/server';
 import { ageFrom } from '@/lib/age';
 import { GENDER_LABELS, HEALTH_FUND_LABELS, STATUS_LABELS, STUDENT_STATUS_LABELS } from '@/lib/constants';
-import { loadAll } from '@/lib/data';
+import { loadAll, loadBilling } from '@/lib/data';
 import { xlsxResponse, yesNo } from '@/lib/export';
 import { filterStudents, studentFilters } from '@/lib/filters';
+import { can } from '@/lib/roles';
+import { studentDebts } from '@/lib/studentDebts';
 import { createClient } from '@/lib/supabase/server';
 import { fullName, lessonWhen, requestedInstrumentIds, type Student } from '@/lib/types';
 
 /** הורדת רשימת התלמידים (לפי הסינון הנוכחי) לאקסל */
 export async function GET(req: NextRequest) {
-  const all = await loadAll(await createClient());
+  const db = await createClient();
+  const f = studentFilters(Object.fromEntries(req.nextUrl.searchParams));
+  const [all, billing] = await Promise.all([loadAll(db), f.debt && await can('payments') ? loadBilling(db) : null]);
+  const debts = billing ? studentDebts(billing, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })) : undefined;
   const { maps } = all;
-  const students = filterStudents(all, studentFilters(Object.fromEntries(req.nextUrl.searchParams)));
+  const students = filterStudents(all, f, debts);
 
   const contact = (s: Student) => all.primaryContact(s.id);
   const assignments = (s: Student) => [
@@ -24,6 +29,12 @@ export async function GET(req: NextRequest) {
   return xlsxResponse<Student>('תלמידים', [
     { header: 'שם פרטי', value: (s) => s.first_name },
     { header: 'שם משפחה', value: (s) => s.last_name },
+    ...(debts ? [
+      { header: 'חוב', width: 10, value: (s: Student) => debts.get(s.id)?.money || null },
+      { header: 'זיכוי מכבי באיחור', width: 16, value: (s: Student) => debts.get(s.id)?.maccabi || null },
+      { header: 'התחייבויות חסרות', width: 16, value: (s: Student) => debts.get(s.id)?.commitments || null },
+      { header: 'פיקדונות בלי התחייבות', width: 18, value: (s: Student) => debts.get(s.id)?.deposits || null },
+    ] : []),
     { header: 'סטטוס', width: 12, value: (s) => STUDENT_STATUS_LABELS[s.status] },
     { header: 'ממתין/ה ל...', width: 24, value: (s) => (s.status === 'waiting' ? s.waiting_reason ?? '' : '') },
     { header: 'מין', width: 8, value: (s) => (s.gender ? GENDER_LABELS[s.gender] : '') },
