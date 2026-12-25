@@ -11,6 +11,7 @@ import { StudentHistory } from '@/components/LessonHistory';
 import { ReceiptButton } from '@/components/ReceiptButton';
 import { StudentAccount } from '@/components/StudentAccount';
 import { can } from '@/lib/roles';
+import { StudentForm } from '@/components/StudentForm';
 import { StudentStatusFields } from '@/components/StudentStatusFields';
 import { BackLink, Empty, Flash, one, PageHead, StatusActions, StatusBadge, type SP } from '@/components/ui';
 import { isoDate } from '@/lib/age';
@@ -19,7 +20,7 @@ import { attendedDates, dayLabel, isClosed } from '@/lib/day';
 import {
   addEnrollment, deleteEnrollment, deleteLesson, setEnrollmentStatus, setLessonStatus,
 } from '@/lib/actions/assignments';
-import { deleteContact, deleteStudent, saveContact, saveStudent } from '@/lib/actions/people';
+import { deleteContact, deleteStudent, saveContact } from '@/lib/actions/people';
 import { linkFromForm, unlinkFromForm } from '@/lib/actions/siblings';
 import {
   BILLABLE, CHOIR_CAPACITY, DAYS, DEFAULT_LANGUAGE, LANGUAGES, GENDER_LABELS, STATUS_LABELS, STATUSES,
@@ -28,10 +29,11 @@ import {
 import { loadAll, loadBilling, loadCertificates, loadHistory, loadMakeups, loadReceipts } from '@/lib/data';
 import { requestMakeup, updateMakeup } from '@/lib/actions/makeup';
 import { studentEmail } from '@/lib/mail';
-import { originalReceipts, referralHolder } from '@/lib/receiptMail';
+import { manualStart, numberedReceipts, originalReceipts, referralHolder } from '@/lib/receiptMail';
 import { normalizePhone, siblingsOf } from '@/lib/siblings';
 import { createClient } from '@/lib/supabase/server';
 import { sumitConfigured } from '@/lib/sumit';
+import { validPhone } from '@/lib/studentRequired';
 import { hhmm } from '@/lib/time';
 import { fullName, isTimed, lessonWhen, type MakeupRequest, type Student } from '@/lib/types';
 
@@ -66,6 +68,7 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
 
   const here = `/students/${s.id}`;
   const contacts = all.contacts.filter((c) => c.student_id === s.id);
+  const hasPhone = contacts.some((c) => validPhone(c.phone));
   const lessons = all.lessons.filter((l) => l.student_id === s.id);
   const enrollments = all.enrollments.filter((e) => e.student_id === s.id);
   const openChoirs = all.choirs.filter(
@@ -73,6 +76,11 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
       all.enrollments.filter((e) => e.choir_id === c.id).length < CHOIR_CAPACITY,
   );
   // ברירת מחדל לקבלה: ימי השיעורים והמקהלות
+  // אישור ידני: ממשיכים מאיפה שהאישור הקודם נגמר, או מתחילת ההפניה
+  const certificateStart = manualStart(s?.referral_from, certificates?.certificates ?? []);
+  /** החיובים עם התשלומים שכיסו אותם: להצעת הקבלות המקוריות באישור הקבלה */
+  const receiptLines = loadedBilling
+    ? account(loadedBilling.charges, loadedBilling.payments, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })).lines : [];
   const receiptDays = [...new Set([
     ...lessons.filter(isTimed).map((l) => l.weekday),
     ...enrollments.map((e) => maps.choir.get(e.choir_id)?.weekday).filter((d) => d !== undefined),
@@ -85,25 +93,29 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
         {!isNew && <InquiryButton studentId={s.id} name={fullName(s)} />}
         {!isNew && (
           <ReceiptButton
+            // אישור חדש או תאריך הפניה אחר: החלון מתחיל מחדש, מהתאריך המעודכן
+            key={certificateStart.date} start={certificateStart}
             studentId={s.id} name={fullName(s)} idNumber={s.id_number} referral={referralHolder(s)}
             email={studentEmail(s)} days={receiptDays} gender={s.gender}
             attended={attendedDates(history!.lessons, history!.closures)} price={Number(loadedBilling!.settings.price_maccabi_full)}
-            originals={originalReceipts(receipts!.receipts, account(loadedBilling!.charges, loadedBilling!.payments, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })).lines)}
+            originals={originalReceipts(receipts!.receipts, receiptLines)}
+            numbers={numberedReceipts(receipts!.receipts, receiptLines)}
           />
         )}
         {!isNew && <Link className="btn btn-primary" href={`/lessons/new?student=${s.id}`}>+ שיבוץ שיעור</Link>}
       </PageHead>
       <Flash sp={sp} />
 
-      <form action={saveStudent} className="card">
+      {/* key: אחרי שמירה הטופס נטען מחדש עם מה שנשמר. בשגיאה הנתונים לא השתנו, ומה שהוקלד נשאר */}
+      <StudentForm key={JSON.stringify(s)} hasPhone={hasPhone}>
         {!isNew && <input type="hidden" name="id" value={s.id} />}
         <div className="form-grid">
-          <label>שם פרטי<input name="first_name" defaultValue={s.first_name} required /></label>
-          <label>שם משפחה<input name="last_name" defaultValue={s.last_name} required /></label>
+          <label>שם פרטי *<input name="first_name" defaultValue={s.first_name} required /></label>
+          <label>שם משפחה *<input name="last_name" defaultValue={s.last_name} required /></label>
           <StudentStatusFields status={s.status} reason={s.waiting_reason ?? ''}
             inactive={s.inactive_reason === undefined ? undefined : { reason: s.inactive_reason, note: s.inactive_note ?? '' }} />
           <label>
-            מין
+            מין *
             <select name="gender" defaultValue={s.gender ?? ''}>
               <option value="">לא נבחר</option>
               {(Object.keys(GENDER_LABELS) as Gender[]).map((g) => <option key={g} value={g}>{GENDER_LABELS[g]}</option>)}
@@ -125,14 +137,14 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
           </label>
           <BirthDateFields birthDate={s.birth_date} approx={s.birth_date_approx} />
           <label>
-            סניף
+            סניף *
             <select name="branch_id" defaultValue={s.branch_id ?? ''}>
               <option value="">לא נבחר</option>
               {all.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
           <label>
-            כלי מבוקש
+            כלי מבוקש *
             <select name="requested_instrument_id" defaultValue={s.requested_instrument_id ?? ''}>
               <option value="">לא נבחר</option>
               {all.instruments.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
@@ -147,6 +159,9 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
           </label>
           <HealthFundFields fund={s.health_fund} plan={s.health_plan} />
           <label className="check"><input type="checkbox" name="has_referral" defaultChecked={s.has_referral} /> יש הפניה</label>
+          {(isNew || s.referral_from !== undefined) && (
+            <label>תאריך תחילת ההפניה<input name="referral_from" type="date" defaultValue={s.referral_from ?? ''} /></label>
+          )}
           <label>שם על ההפניה<input name="referral_name" defaultValue={s.referral_name ?? ''} placeholder="אם שונה מהשם של התלמיד/ה" /></label>
           <label>ת&quot;ז על ההפניה<input name="referral_id_number" defaultValue={s.referral_id_number ?? ''} dir="ltr" inputMode="numeric" /></label>
           <label className="check"><input type="checkbox" name="hmo_reported" defaultChecked={s.hmo_reported} /> עודכן/ה בקופה</label>
@@ -173,19 +188,18 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
           <label>מייל<input name="email" type="email" dir="ltr" defaultValue={s.email ?? ''} /></label>
           <label className="check"><input type="checkbox" name="no_email" defaultChecked={!!s.no_email} /> אין מייל</label>
           <label className="wide">העדפות שעה<input name="preferred_times" defaultValue={s.preferred_times} placeholder="למשל: שני מ-4:00 עד 6:00, אחרי 5:30" /></label>
-          {isNew && (
+          {!hasPhone && (
             <>
-              <label className="wide" style={{ marginTop: 6 }}>איש קשר ראשי (אופציונלי)</label>
+              <div className="wide" style={{ marginTop: 6 }}><strong>איש קשר</strong> <span className="muted">חובה לפחות מספר טלפון תקין אחד</span></div>
               <label>שם<input name="contact_name" /></label>
               <label>קרבה<input name="contact_relation" placeholder="אמא / אבא" /></label>
-              <label>טלפון<input name="contact_phone" dir="ltr" /></label>
+              <label>טלפון *<input name="contact_phone" type="tel" dir="ltr" /></label>
             </>
           )}
           <label className="wide">הערות<textarea name="notes" defaultValue={s.notes} /></label>
           <label className="check"><input type="checkbox" name="needs_review" defaultChecked={s.needs_review} /> לבדיקה (מולא עכשיו, צריך לעבור על הפרטים)</label>
         </div>
-        <div className="form-foot"><button className="btn btn-primary">שמירה</button></div>
-      </form>
+      </StudentForm>
 
       {!isNew && (
         <>

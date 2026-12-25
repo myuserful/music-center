@@ -10,6 +10,7 @@ import { rebillStudent, syncSiblingDiscounts } from '../charging';
 import { validDate } from '../day';
 import { addContactToSiblings, removeContactFromSiblings, syncSharedDetails } from '../familySync';
 import { createClient } from '../supabase/server';
+import { studentErrors, validPhone } from '../studentRequired';
 import { overlaps, toMin } from '../time';
 import type { Contact } from '../types';
 import { dbMessage, done, fail, num, oneOf, str } from './util';
@@ -226,7 +227,23 @@ export async function removeHoursQuick(id: number): Promise<QuickResult> {
 
 // ---- תלמידים ----
 
-export async function saveStudent(fd: FormData) {
+/** איש הקשר שמולא בטופס התלמיד/ה (כשעוד אין טלפון תקין). בלי שם: לפי הקרבה, או "הורה" */
+async function addFormContact(db: Awaited<ReturnType<typeof createClient>>, studentId: number, fd: FormData, here: string, primary: boolean) {
+  const phone = str(fd, 'contact_phone');
+  if (!phone) return;
+  const relation = str(fd, 'contact_relation');
+  const row = { name: str(fd, 'contact_name') || relation || 'הורה', relation, phone, email: '', is_primary: primary };
+  const { error } = await db.from('contacts').insert({ ...row, student_id: studentId });
+  if (error) fail(here, `התלמיד/ה נשמר/ה, אבל איש הקשר לא: ${dbMessage(error)}`);
+  try {
+    await addContactToSiblings(db, studentId, row);
+  } catch (e) {
+    fail(here, `נשמר, אבל איש הקשר לא נוסף אצל האחים: ${(e as Error).message}`);
+  }
+}
+
+/** שגיאה לפני הכתיבה למסד מוחזרת לטופס (StudentForm) ולא מעבירה דף, כדי שמה שמולא לא יימחק */
+export async function saveStudent(fd: FormData): Promise<{ error: string } | undefined> {
   const db = await createClient();
   const id = num(fd, 'id');
   const here = id ? `/students/${id}` : '/students/new';
@@ -262,14 +279,22 @@ export async function saveStudent(fd: FormData) {
     no_email: fd.get('no_email') === 'on',
     needs_review: fd.get('needs_review') === 'on',
   };
-  if (!row.first_name || !row.last_name) fail(here, 'חסר שם פרטי או שם משפחה');
-  if (row.three_digits && !/^\d{3}$/.test(row.three_digits)) fail(here, 'בשדה "שלוש ספרות" צריך להיות בדיוק 3 ספרות');
-  if (!row.referral_name !== !row.referral_id_number) fail(here, 'בפרטי ההפניה צריך למלא גם שם וגם ת"ז');
+  // שדות החובה נבדקים כבר בדפדפן (StudentForm). כאן שוב, למקרה שהבדיקה שם לא רצה
+  const { data: savedContacts, error: contactsError } = id
+    ? await db.from('contacts').select('phone, is_primary').eq('student_id', id) : { data: [], error: null };
+  if (contactsError) return { error: dbMessage(contactsError) };
+  const errors = studentErrors((k) => str(fd, k), (savedContacts ?? []).some((c) => validPhone(c.phone)));
+  if (errors.length) return { error: errors.map((e) => `${e.label}: ${e.message}`).join(' · ') };
+  if (row.three_digits && !/^\d{3}$/.test(row.three_digits)) return { error: 'בשדה "שלוש ספרות" צריך להיות בדיוק 3 ספרות' };
   if (row.no_email) row.email = '';
-  if (row.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) fail(here, 'כתובת המייל לא תקינה');
+  if (row.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) return { error: 'כתובת המייל לא תקינה' };
   if (!row.health_fund) row.health_plan = '';
   // למה ממתינים: נשמר רק כשהשדה מוצג (סטטוס רשימת המתנה), אחרת נשאר מה שהיה
   const waiting = row.status === 'waiting' ? { waiting_reason: str(fd, 'waiting_reason') } : {};
+  // תאריך תחילת ההפניה: השדה מוצג רק אחרי 0077, ובתלמיד/ה חדש/ה נשלח רק אם מולא
+  const referralFrom = str(fd, 'referral_from');
+  if (referralFrom && !validDate(referralFrom)) return { error: 'תאריך תחילת ההפניה לא תקין' };
+  const referral = fd.has('referral_from') && (id || referralFrom) ? { referral_from: referralFrom || null } : {};
   // למה הפסיק/ה: השדות מוצגים רק בסטטוס לא פעיל/ה (ואחרי 0076)
   const inactive = row.status === 'inactive' && fd.get('inactive_field')
     ? { inactive_reason: oneOf(str(fd, 'inactive_reason'), INACTIVE_REASONS) ?? '', inactive_note: str(fd, 'inactive_note') } : {};
@@ -280,7 +305,7 @@ export async function saveStudent(fd: FormData) {
   // הנחת אחים: השדות מוצגים רק אחרי 0059. כבוי: התאריך מתאפס, ובסימון הבא מתחילים לספור מחדש
   const siblingOn = fd.get('sibling_discount') === 'on';
   const siblingAmount = num(fd, 'sibling_discount_amount');
-  if (siblingOn && (siblingAmount === null || siblingAmount <= 0)) fail(here, 'בהנחת אחים צריך לרשום סכום גדול מ-0');
+  if (siblingOn && (siblingAmount === null || siblingAmount <= 0)) return { error: 'בהנחת אחים צריך לרשום סכום גדול מ-0' };
   const siblingFrom = str(fd, 'sibling_discount_from');
   const sibling = fd.get('sibling_discount_field') ? {
     sibling_discount: siblingOn,
@@ -302,13 +327,14 @@ export async function saveStudent(fd: FormData) {
     // התאריך נרשם ביום שבו הסטטוס השתנה ללא פעיל/ה
     const stopped = fd.get('inactive_field') && row.status === 'inactive' && before && before.status !== 'inactive'
       ? { inactive_on: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) } : {};
-    const { error } = await db.from('students').update({ ...save, ...waiting, ...inactive, ...stopped, ...sibling }).eq('id', id);
+    const { error } = await db.from('students').update({ ...save, ...waiting, ...inactive, ...stopped, ...referral, ...sibling }).eq('id', id);
     if (error?.code === 'PGRST204') {
       const { error: e } = await db.from('students').update({ ...without(save), ...waiting }).eq('id', id);
-      if (e) fail(here, dbMessage(e));
+      if (e) return { error: dbMessage(e) };
       fail(here, NEED_0044);
     }
-    if (error) fail(here, dbMessage(error));
+    if (error) return { error: dbMessage(error) };
+    await addFormContact(db, id, fd, here, !(savedContacts ?? []).some((c) => c.is_primary));
     let synced = false;
     if (before) {
       try {
@@ -338,19 +364,12 @@ export async function saveStudent(fd: FormData) {
     }
     done(here, `נשמר.${siblingsNote}`);
   }
-  let { data, error } = await db.from('students').insert({ ...save, ...waiting, ...sibling }).select('id').single();
+  let { data, error } = await db.from('students').insert({ ...save, ...waiting, ...referral, ...sibling }).select('id').single();
   const partial = error?.code === 'PGRST204';
   if (partial) ({ data, error } = await db.from('students').insert({ ...without(save), ...waiting }).select('id').single());
-  if (error || !data) fail(here, dbMessage(error!));
+  if (error || !data) return { error: dbMessage(error!) };
 
-  // איש קשר ראשי אופציונלי כבר ביצירה
-  const contactName = str(fd, 'contact_name');
-  if (contactName) {
-    await db.from('contacts').insert({
-      student_id: data!.id, name: contactName, relation: str(fd, 'contact_relation'),
-      phone: str(fd, 'contact_phone'), email: '', is_primary: true,
-    });
-  }
+  await addFormContact(db, data!.id, fd, `/students/${data!.id}`, true);
   if (partial) fail(`/students/${data!.id}`, NEED_0044);
   done(`/students/${data!.id}`, 'התלמיד/ה נוספ/ה');
 }

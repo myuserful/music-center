@@ -12,8 +12,9 @@ export function BirthDateFields({ birthDate, approx }: { birthDate: string | nul
   return (
     <>
       <label>
-        גיל
+        גיל *
         <input
+          data-field="birth_date"
           type="number" min={0} max={99} inputMode="numeric" value={age}
           onChange={(e) => {
             const v = e.target.value;

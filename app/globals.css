@@ -974,7 +974,8 @@ a.link-chip:hover { text-decoration: underline; }
 .receipt-days { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .receipt-days legend { padding: 0; margin-bottom: 6px; }
 .receipt-dates { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 16px; }
-.receipt-form .flash { margin: 14px 0 0; }
+.receipt-form .flash { margin: 14px 0; }
+.receipt-form .form-foot .btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .receipt-field { display: flex; flex-direction: column; gap: 4px; max-width: 260px; margin-bottom: 12px; }
 .receipt-mail { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .receipt-mail label:not(.check) { display: flex; flex-direction: column; gap: 4px; }
@@ -988,6 +989,11 @@ a.link-chip:hover { text-decoration: underline; }
 .deactivate-dialog label:not(.check) { gap: 4px; }
 .deactivate-dialog p, .deactivate-dialog h3, .deactivate-dialog .flash { margin: 0; }
 .deactivate-dialog ul { margin: 6px 0 0; padding-inline-start: 34px; }
+
+/* כרטיס תלמיד/ה: סימון שדות חובה שחסרים */
+.student-form [aria-invalid='true'] { border-color: var(--danger); background: var(--danger-bg); }
+.student-form label[data-error]::after { content: attr(data-error); color: var(--danger); font-size: 0.82rem; font-weight: 500; }
+.student-errors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 18px 0 0; }
 
 /* לימוד בבית המורה: משבצות ממוספרות מתחת ללוח של המורה */
 .home-strip { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #cfcbe3; }

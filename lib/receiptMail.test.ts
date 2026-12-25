@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { originalReceipts, originalsFor, receiptMail, receiptMonths, referralHolder } from './receiptMail';
+import { certificateMissing, certificateTitle, manualStart, numberedReceipts, numbersFor, originalReceipts, originalsFor, receiptMail, receiptMonths, referralHolder } from './receiptMail';
 
 describe('referralHolder', () => {
   it('רק כששם ות"ז מולאו שניהם', () => {
@@ -10,6 +10,19 @@ describe('referralHolder', () => {
 
   it('לפני 0056 השדות לא קיימים', () => {
     expect(referralHolder({} as Parameters<typeof referralHolder>[0])).toBeNull();
+  });
+});
+
+describe('manualStart: החל מתאריך באישור ידני', () => {
+  const start = (ref: string | null | undefined, ...certs: string[][]) => manualStart(ref, certs.map((dates) => ({ dates }))).date;
+  it('קבלה ראשונה: מתחילת ההפניה', () => expect(start('2026-11-03')).toBe('2026-11-03'));
+  it('כבר היו קבלות: מהיום שאחרי הטיפול האחרון, בכל סדר', () => {
+    expect(start('2026-11-03', ['2026-12-01', '2026-11-24'], ['2026-11-03', '2026-11-10'])).toBe('2026-12-02');
+    expect(start(null, ['2026-12-31'])).toBe('2027-01-01');
+  });
+  it('הפניה חדשה אחרי הקבלה האחרונה קובעת', () => expect(start('2027-01-10', ['2026-12-01'])).toBe('2027-01-10'));
+  it('בלי הפניה ובלי קבלות: תחילת שנת הפעילות', () => {
+    expect(start(undefined)).toBe('2026-10-18');
   });
 });
 
@@ -53,6 +66,25 @@ describe('originalReceipts', () => {
     expect(originalsFor(o, ['2026-10-07'])).toEqual([2]);
     expect(originalsFor(o, ['2026-10-21'])).toEqual([2, 1]);
     expect(originalsFor(o, ['2026-11-04'])).toEqual([]);
+  });
+
+  it('מספר הקבלה המוצע: של הקבלות ששילמו את התאריכים, כולל הקלדה ידנית ובלי אישור פנימי', () => {
+    const n = numberedReceipts(receipts, [...lines, line('2026-10-21', 'lesson', 12, 13)]);
+    expect(numbersFor(n, ['2026-10-07'])).toBe('21460');
+    expect(numbersFor(n, ['2026-10-21'])).toBe('5, 21460, 21461');
+    expect(numbersFor(n, ['2026-11-04'])).toBe('');
+  });
+
+  it('השם של האישור כולל את מספר הקבלה המקורית', () => {
+    expect(certificateTitle('יוסי כהן', ' 21460, 21461 ')).toBe('אישור קבלה 21460, 21461 - יוסי כהן');
+    expect(certificateTitle('יוסי כהן', '12/34')).toBe('אישור קבלה 1234 - יוסי כהן');
+    expect(certificateTitle('יוסי כהן', '')).toBe('אישור קבלה - יוסי כהן');
+  });
+
+  it('ת"ז ומספר קבלה הם חובה', () => {
+    expect(certificateMissing(' ', '21460')).toContain('תעודת זהות');
+    expect(certificateMissing('123456782', ' ')).toContain('מספר הקבלה');
+    expect(certificateMissing('123456782', '21460')).toBe('');
   });
 
   it('mail body mentions the originals', () => {

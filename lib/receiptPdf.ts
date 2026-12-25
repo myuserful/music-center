@@ -4,6 +4,7 @@ import path from 'node:path';
 import { PDFDocument, rgb, type PDFPage } from 'pdf-lib';
 import { shortDate } from './activityDays';
 import { RECEIPT_FIELD_LABELS, type Gender, type ReceiptField } from './constants';
+import { certificateTitle } from './receiptMail';
 import { drawRight, loadFonts, pdfResponse, textWidth, type Fonts } from './pdf';
 
 /** פרטי העסק בראש הקבלה (כמו בחשבונית מ-SUMIT) */
@@ -42,7 +43,7 @@ export async function receiptPdfFile(r: ReceiptInput): Promise<{ bytes: Uint8Arr
   const doc = await PDFDocument.create();
   const fonts = await loadFonts(doc);
   const { logo, signature: sig } = await images(doc);
-  doc.setTitle(`אישור קבלה - ${r.name}`);
+  doc.setTitle(certificateTitle(r.name, r.number));
   doc.setAuthor(BUSINESS.name);
 
   const W = 595, H = 842, M = 56, RIGHT = W - M, CENTER = W / 2;
@@ -122,7 +123,7 @@ export async function receiptPdfFile(r: ReceiptInput): Promise<{ bytes: Uint8Arr
   signature(page, fonts, sig, { M, y });
   footer(page, fonts, { W, M });
 
-  return { bytes: await doc.save(), filename: `אישור קבלה - ${r.name} ${r.issuedOn}.pdf` };
+  return { bytes: await doc.save(), filename: `${certificateTitle(r.name, r.number)} ${r.issuedOn}.pdf` };
 }
 
 /** "הילד ... קיבל" / "הילדה ... קיבלה". מין לא ידוע: "הילד/ה ... קיבל/ה" */

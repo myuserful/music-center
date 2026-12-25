@@ -1,12 +1,11 @@
 import type { NextRequest } from 'next/server';
 import { isoDate } from '@/lib/age';
-import { account } from '@/lib/billing';
 import { attendedDates } from '@/lib/day';
 import { loadBilling, loadHistory, loadReceipts } from '@/lib/data';
 import type { ReceiptField } from '@/lib/constants';
 import { sendMail, studentEmail } from '@/lib/mail';
 import { pdfResponse } from '@/lib/pdf';
-import { MAX_UPLOAD_BYTES, referralHolder } from '@/lib/receiptMail';
+import { certificateMissing, MAX_UPLOAD_BYTES, referralHolder } from '@/lib/receiptMail';
 import { receiptPdfFile } from '@/lib/receiptPdf';
 import { sumitDownloadDocument } from '@/lib/sumit';
 import { createClient } from '@/lib/supabase/server';
@@ -18,6 +17,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
  * אישור קבלה לתלמיד/ה (לקופה, למשל מכבי): סכום, מספר הטיפולים ותאריכיהם.
  * source=lessons: התאריכים הם השיעורים שהתלמיד/ה הגיע/ה אליהם בפועל (ימים סגורים) בין from ל-to,
  * והסכום הוא מחיר מכבי המלא לכל שיעור. אחרת: ידני, התאריכים נשלחים מהטופס (d), כל תאריך שנבחר.
+ * ת"ז ומספר הקבלה המקורית (number) הם חובה.
  * כל קבלה נשמרת ב-receipt_certificates, ומורידים אותה שוב מ-/certificates/[id].
  * send_email=1: נשלחת גם למייל של התלמיד/ה, עם הנושא (subject) והגוף (body) מהטופס.
  * לאותו מייל אפשר לצרף את הקבלות המקוריות, כמו שהן: orig = קבלות SUMIT של התלמיד/ה (מורדות מ-SUMIT), orig_file = קבצים שהועלו
@@ -31,25 +31,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: s } = await db.from('students').select('*').eq('id', Number(id)).maybeSingle<Student>();
   if (!s) return new Response('התלמיד/ה לא נמצא/ה', { status: 404 });
 
+  // on_referral=1: האישור על השם ות"ז שעל ההפניה
+  const holder = q.get('on_referral') === '1' ? referralHolder(s) : null;
+  const name = holder?.name ?? fullName(s), idNumber = holder?.idNumber ?? s.id_number.trim();
+  const number = q.get('number')?.trim() ?? '';
+  const missing = certificateMissing(idNumber, number);
+  if (missing) return new Response(missing, { status: 400 });
+
   let dates: string[];
   let amount = Number(q.get('amount'));
-  let number = q.get('number')?.trim() ?? '';
   if (q.get('source') === 'lessons') {
     const to = q.get('to') ?? '';
     if (!ISO.test(from) || !ISO.test(to)) return new Response('חסר טווח תאריכים', { status: 400 });
-    const [history, billing, receipts] = await Promise.all([loadHistory(db, { student: s.id }), loadBilling(db, s.id), loadReceipts(db, s.id)]);
+    const [history, billing] = await Promise.all([loadHistory(db, { student: s.id }), loadBilling(db, s.id)]);
     dates = attendedDates(history.lessons, history.closures).filter((d) => d >= from && d <= to);
     if (!dates.length) return new Response('אין שיעורים שהתלמיד/ה הגיע/ה אליהם בתאריכים האלה (בימים סגורים)', { status: 400 });
     if (!(amount > 0)) amount = dates.length * Number(billing.settings.price_maccabi_full);
-    // בלי מספר: מספרי הקבלות של התשלומים ששילמו את השיעורים האלה
-    if (!number) {
-      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
-      const paidBy = new Set(account(billing.charges, billing.payments, today).lines
-        .filter((l) => dates.includes(l.charge.lesson_date) && l.charge.kind !== 'manual')
-        .flatMap((l) => l.paidBy.map((x) => x.paymentId)));
-      number = [...new Set(receipts.receipts.filter((r) => paidBy.has(r.payment_id)).map((r) => r.number).filter(Boolean))]
-        .sort((a, b) => Number(a) - Number(b)).join(', ');
-    }
   } else {
     dates = [...new Set(q.getAll('d').filter((d) => ISO.test(d)))].sort();
     if (!(amount > 0) || dates.length === 0 || dates.length > 200) {
@@ -59,9 +56,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const date = q.get('date') ?? '';
   const issuedOn = ISO.test(date) ? date : isoDate(new Date());
-  // on_referral=1: האישור על השם ות"ז שעל ההפניה
-  const holder = q.get('on_referral') === '1' ? referralHolder(s) : null;
-  const name = holder?.name ?? fullName(s), idNumber = holder?.idNumber ?? s.id_number.trim();
   const field: ReceiptField = q.get('field') === 'art' ? 'art' : 'expression';
   // שמירה להורדה חוזרת. אם הטבלה עוד לא קיימת (0048) - הקבלה בכל זאת נוצרת
   const row = {

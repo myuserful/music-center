@@ -50,6 +50,7 @@ export async function GET(req: NextRequest) {
     { header: 'קופת חולים', width: 12, value: (s) => (s.health_fund ? HEALTH_FUND_LABELS[s.health_fund] : '') },
     { header: 'סוג מנוי', width: 14, value: (s) => s.health_plan },
     { header: 'יש הפניה', width: 10, value: (s) => yesNo(s.has_referral) },
+    { header: 'תחילת ההפניה', width: 13, value: (s) => s.referral_from ?? '' },
     { header: 'עודכן בקופה', width: 11, value: (s) => yesNo(s.hmo_reported) },
     { header: 'חתמו על חוזה', width: 11, value: (s) => yesNo(!!s.contract_signed) },
     { header: 'פרטי אשראי', width: 11, value: (s) => yesNo(!!s.card_on_file) },

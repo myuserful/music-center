@@ -2,10 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { ACTIVITY_YEAR, offName, shortDate, weekdayDates } from '@/lib/activityDays';
+import { offName, shortDate, weekdayDates } from '@/lib/activityDays';
 import { isoDate } from '@/lib/age';
 import { BOARD_DAYS, DAYS, RECEIPT_FIELD_LABELS, type Gender, type ReceiptField } from '@/lib/constants';
-import { MAX_UPLOAD_BYTES, originalsFor, receiptMail, type OriginalReceipt } from '@/lib/receiptMail';
+import { certificateMissing, MAX_UPLOAD_BYTES, numbersFor, originalsFor, receiptMail, type NumberedReceipt, type OriginalReceipt } from '@/lib/receiptMail';
 
 /**
  * כפתור "הפקת קבלה": אישור קבלה ב-PDF (לקופה, למשל מכבי).
@@ -13,11 +13,12 @@ import { MAX_UPLOAD_BYTES, originalsFor, receiptMail, type OriginalReceipt } fro
  * בשני המצבים בוחרים את התחום שייכתב: "הבעה ויצירה" או "אומנות".
  * ידני: סכום, ימי פעילות ומספר פעילויות. התאריכים מחושבים מהם, ואפשר להסיר ולהוסיף כל תאריך.
  * כל קבלה שנוצרת נשמרת (בדף "אישורי קבלה" ובכרטיס התלמיד/ה) כדי שאפשר יהיה להוריד אותה שוב.
+ * ת"ז ומספר הקבלה המקורית הם חובה: בלי ת"ז מוצגת אזהרה ואי אפשר להפיק. המספר מוצע לפי הקבלות ששילמו את התאריכים.
  * יש מייל תקין בכרטיס: אפשר לשלוח את הקבלה במייל כבר בהפקה, עם נושא וגוף מוצעים שאפשר לערוך.
  * יש בכרטיס שם ות"ז על ההפניה: בוחרים על שם מי האישור.
  * למייל אפשר לצרף גם את הקבלות המקוריות, כמו שהן: קבלות SUMIT של התשלומים ששילמו את השיעורים (מסומנות מראש), וקבצים שמעלים
  */
-export function ReceiptButton({ studentId, name, idNumber, referral, email, days, gender, attended, price, originals }: {
+export function ReceiptButton({ studentId, name, idNumber, referral, email, days, gender, attended, price, originals, numbers, start }: {
   studentId: number; name: string; idNumber: string;
   /** השם ות"ז שעל ההפניה. null = לא מולאו, והאישור על שם התלמיד/ה */
   referral: { name: string; idNumber: string } | null;
@@ -28,13 +29,17 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
   attended: string[]; price: number;
   /** הקבלות המקוריות מ-SUMIT שאפשר לצרף למייל */
   originals: OriginalReceipt[];
+  /** מספרי הקבלות המקוריות והתאריכים ששילמו, להצעת מספר הקבלה */
+  numbers: NumberedReceipt[];
+  /** מאיזה תאריך מתחילים באישור ידני, ולמה (תחילת ההפניה, או אחרי הטיפול האחרון שכבר היה באישור) */
+  start: { date: string; reason: string };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const today = isoDate(new Date());
   const [mode, setMode] = useState<'lessons' | 'manual'>(attended.length ? 'lessons' : 'manual');
   const [picked, setPicked] = useState<number[]>(days.filter((d) => BOARD_DAYS.includes(d)));
   const [count, setCount] = useState('');
-  const [from, setFrom] = useState(ACTIVITY_YEAR.start);
+  const [from, setFrom] = useState(start.date);
   const [skipOff, setSkipOff] = useState(true);
   // התאריכים שיודפסו: מחושבים מחדש כשמשנים ימים/מספר/התחלה, ואפשר לערוך אותם ביד
   const [dates, setDates] = useState<string[]>([]);
@@ -48,12 +53,17 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
   const [body, setBody] = useState<string | null>(null);
   // null = הקבלות ששילמו את התאריכים שבאישור, אחרי שינוי ביד - מה שסומן
   const [origPicked, setOrigPicked] = useState<number[] | null>(null);
+  // null = המספרים של הקבלות ששילמו את התאריכים שבאישור, אחרי עריכה - מה שנכתב
+  const [number, setNumber] = useState<string | null>(null);
   const [uploadBytes, setUploadBytes] = useState(0);
   const router = useRouter();
 
   const lessonDates = attended.filter((d) => d >= range.from && d <= range.to);
   const certDates = mode === 'lessons' ? lessonDates : dates;
   const orig = origPicked ?? originalsFor(originals, certDates);
+  const numberValue = number ?? numbersFor(numbers, certDates);
+  const holderId = onReferral && referral ? referral.idNumber : idNumber;
+  const noId = !holderId.trim();
   const tooBig = uploadBytes > MAX_UPLOAD_BYTES;
   const suggested = receiptMail({
     name: onReferral && referral ? referral.name : name, dates: certDates, field, originals: orig.length > 0 || uploadBytes > 0,
@@ -95,6 +105,19 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
       )}
     </fieldset>
   );
+  const numberField = (
+    <label>
+      מספר הקבלה המקורית (חובה)
+      <input name="number" required pattern=".*\S.*" title="חובה למלא את מספר הקבלה המקורית" placeholder="למשל 21460"
+        value={numberValue} onChange={(e) => setNumber(e.target.value)} />
+    </label>
+  );
+  const goToId = () => {
+    dialog.current?.close();
+    const input = document.querySelector<HTMLInputElement>('input[name="id_number"]');
+    input?.scrollIntoView({ block: 'center' });
+    input?.focus();
+  };
   const submitText = send ? 'יצירת קבלה ושליחה במייל' : 'יצירת קבלה (PDF)';
 
   const regenerate = (next: { picked?: number[]; count?: string; from?: string; skipOff?: boolean }) => {
@@ -134,6 +157,12 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
               </select>
             </label>
           )}
+          {noId && (
+            <div className="flash flash-error" role="alert">
+              ⚠ {certificateMissing(holderId, numberValue)}{referral && ', או לבחור למעלה להפיק על השם שבהפניה'}.{' '}
+              <button type="button" className="btn btn-xs" onClick={goToId}>למילוי ת&quot;ז</button>
+            </div>
+          )}
           {!gender && <p className="muted">לא נבחר מין בכרטיס: הנוסח יהיה &quot;הילד/ה ... קיבל/ה&quot;</p>}
 
           {mode === 'lessons' ? (
@@ -146,7 +175,7 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
                   סכום (₪)
                   <input name="amount" type="number" min="1" step="any" inputMode="decimal" placeholder={String(lessonDates.length * price)} />
                 </label>
-                <label>מספר קבלה<input name="number" placeholder="ריק = מהקבלות של התשלומים" /></label>
+                {numberField}
                 <label>תאריך הקבלה<input name="date" type="date" defaultValue={today} /></label>
               </div>
               {lessonDates.length === 0 ? (
@@ -160,7 +189,7 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
               <p className="muted dash-sub">רק שיעורים שהתלמיד/ה הגיע/ה אליהם, מימים סגורים. אפשר לשנות את הסכום</p>
               {mailFields}
               <div className="form-foot">
-                <button className="btn btn-primary" disabled={lessonDates.length === 0 || (send && tooBig)}>{submitText}</button>
+                <button className="btn btn-primary" disabled={noId || lessonDates.length === 0 || (send && tooBig)}>{submitText}</button>
               </div>
             </>
           ) : (
@@ -182,8 +211,9 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
                 <label>
                   החל מתאריך
                   <input type="date" value={from} onChange={(e) => regenerate({ from: e.target.value })} />
+                  {from === start.date && <span className="muted">{start.reason}</span>}
                 </label>
-                <label>מספר קבלה (אופציונלי)<input name="number" placeholder="למשל 21460" /></label>
+                {numberField}
                 <label>תאריך הקבלה<input name="date" type="date" defaultValue={today} /></label>
                 <label className="check">
                   <input type="checkbox" checked={skipOff} onChange={(e) => regenerate({ skipOff: e.target.checked })} /> לדלג על חגים וחופשות
@@ -212,7 +242,7 @@ export function ReceiptButton({ studentId, name, idNumber, referral, email, days
 
               {mailFields}
               <div className="form-foot">
-                <button className="btn btn-primary" disabled={dates.length === 0 || (send && tooBig)}>{submitText}</button>
+                <button className="btn btn-primary" disabled={noId || dates.length === 0 || (send && tooBig)}>{submitText}</button>
               </div>
             </>
           )}

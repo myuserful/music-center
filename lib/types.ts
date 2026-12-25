@@ -49,6 +49,8 @@ export type Student = {
   has_referral: boolean; hmo_reported: boolean; preferred_times: string; language: string;
   /** השם ות"ז שעל ההפניה, כשהם שונים מהפרטים של התלמיד/ה. אפשר לבחור בהם באישור הקבלה למכבי */
   referral_name: string; referral_id_number: string;
+  /** תאריך תחילת ההפניה (לפני 0077: חסר) */
+  referral_from?: string | null;
   /** חתמו על חוזה / נלקחו פרטי אשראי */
   contract_signed: boolean; card_on_file: boolean;
   /** מייל, או no_email = אין להם מייל */

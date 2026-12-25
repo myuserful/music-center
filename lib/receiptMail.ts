@@ -1,4 +1,6 @@
+import { ACTIVITY_YEAR, shortDate } from './activityDays';
 import { RECEIPT_FIELD_LABELS, type ReceiptField } from './constants';
+import { addDays } from './day';
 import type { Student } from './types';
 
 /** השם ות"ז שעל ההפניה, אם מולאו שניהם. לפני 0056 השדות לא קיימים */
@@ -26,6 +28,46 @@ export function originalReceipts(
 /** הקבלות המקוריות ששילמו לפחות אחד מהתאריכים שבאישור */
 export const originalsFor = (originals: OriginalReceipt[], dates: string[]) =>
   originals.filter((o) => o.dates.some((d) => dates.includes(d))).map((o) => o.id);
+
+type PaidLine = { charge: { lesson_date: string; kind: string }; paidBy: { paymentId: number | null }[] };
+/** מספר קבלה מקורית, ותאריכי השיעורים שהתשלום שלה שילם */
+export type NumberedReceipt = { number: string; dates: string[] };
+
+/** מספרי הקבלות המקוריות של התלמיד/ה: מ-SUMIT ומה שהוקלד ביד. אישור פנימי הוא לא קבלה, ולא נכלל */
+export function numberedReceipts(receipts: { payment_id: number; source: string; number: string }[], lines: PaidLine[]): NumberedReceipt[] {
+  return receipts.filter((r) => r.source !== 'internal' && r.number.trim()).map((r) => ({
+    number: r.number.trim(),
+    dates: lines.filter((l) => l.charge.kind !== 'manual' && l.paidBy.some((x) => x.paymentId === r.payment_id)).map((l) => l.charge.lesson_date),
+  }));
+}
+
+/** מספרי הקבלות ששילמו את התאריכים שבאישור: "21460, 21465" */
+export const numbersFor = (list: NumberedReceipt[], dates: string[]) =>
+  [...new Set(list.filter((r) => r.dates.some((d) => dates.includes(d))).map((r) => r.number))]
+    .sort((a, b) => Number(a) - Number(b)).join(', ');
+
+/** שם אישור הקבלה (הקובץ והכותרת שלו), עם מספר הקבלה המקורית: "אישור קבלה 21460 - יוסי כהן" */
+export const certificateTitle = (name: string, number: string) =>
+  `אישור קבלה${number.trim() ? ` ${number.trim()}` : ''} - ${name}`.replace(/[\/\\:*?"<>|]/g, '');
+
+/**
+ * מאיזה תאריך מתחיל אישור קבלה ידני, ולמה: היום שאחרי הטיפול האחרון שכבר היה באישור (כדי שלא יופיע פעמיים),
+ * ואם עוד לא היה אישור - תחילת ההפניה. הפניה חדשה שמתחילה אחרי האישור האחרון קובעת. בלי שניהם: תחילת שנת הפעילות
+ */
+export function manualStart(referralFrom: string | null | undefined, certificates: { dates: string[] }[]): { date: string; reason: string } {
+  const last = certificates.flatMap((c) => c.dates).sort().at(-1);
+  const next = last ? addDays(last, 1) : '';
+  if (referralFrom && referralFrom >= next) return { date: referralFrom, reason: 'תחילת ההפניה' };
+  if (last) return { date: next, reason: `אחרי הטיפול האחרון שכבר היה בקבלה (${shortDate(last)})` };
+  return { date: ACTIVITY_YEAR.start, reason: 'תחילת שנת הפעילות. לא מולא בכרטיס תאריך תחילת הפניה' };
+}
+
+/** מה חסר כדי להפיק אישור קבלה: ת"ז ומספר הקבלה המקורית הם חובה. ריק = הכול מלא */
+export function certificateMissing(idNumber: string, number: string): string {
+  if (!idNumber.trim()) return 'אי אפשר להפיק אישור קבלה בלי תעודת זהות: צריך למלא ת"ז בכרטיס התלמיד/ה ולשמור';
+  if (!number.trim()) return 'חסר מספר הקבלה המקורית';
+  return '';
+}
 
 /** סך כל הקבצים שמעלים לצירוף (מגבלת גודל הבקשה בשרת) */
 export const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
